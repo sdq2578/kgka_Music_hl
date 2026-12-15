@@ -41,6 +41,68 @@ void main() {
   );
 
   test(
+    'five native controls center the same transport keys without restarting',
+    () async {
+      await handler.play();
+      await handler.seek(const Duration(seconds: 27));
+      final loads = audio.loads;
+      final plays = audio.plays;
+      handler.setFiveButtonControls(true);
+      final state = handler.playbackState.value;
+      expect(state.controls.map((c) => c.action), [
+        MediaAction.rewind,
+        MediaAction.skipToPrevious,
+        MediaAction.playPause,
+        MediaAction.skipToNext,
+        MediaAction.fastForward,
+      ]);
+      expect(state.androidCompactActionIndices, [1, 2, 3]);
+      expect(state.controls[2].label, '暂停');
+      expect(state.controls[2].androidIcon, 'drawable/ic_media_pause_circle');
+      expect(audio.playing, isTrue);
+      expect(audio.position, const Duration(seconds: 27));
+      expect(audio.loads, loads);
+      expect(audio.plays, plays);
+      await handler.click();
+      final paused = handler.playbackState.value;
+      expect(paused.controls[2].label, '播放');
+      expect(paused.controls[2].androidIcon, 'drawable/ic_media_play_circle');
+      expect(paused.playing, isFalse);
+      handler.setFiveButtonControls(false);
+      final standard = handler.playbackState.value;
+      expect(standard.androidCompactActionIndices, [0, 1, 2]);
+      expect(standard.controls.map((c) => c.action), [
+        MediaAction.skipToPrevious,
+        MediaAction.playPause,
+        MediaAction.skipToNext,
+      ]);
+      expect(audio.playing, isFalse);
+      expect(audio.position, const Duration(seconds: 27));
+    },
+  );
+
+  test(
+    'lock screen rewind and forward use ten seconds and respect track limits',
+    () async {
+      handler.setFiveButtonControls(true);
+      await handler.seek(const Duration(seconds: 3));
+      await handler.rewind();
+      expect(audio.position, Duration.zero);
+      await handler.fastForward();
+      expect(audio.position, const Duration(seconds: 10));
+      await handler.seek(const Duration(seconds: 56));
+      await handler.fastForward();
+      expect(audio.position, audio.duration);
+      await handler.rewind();
+      expect(audio.position, const Duration(seconds: 50));
+      expect(audio.playing, isFalse);
+      await handler.invalidateSource();
+      await handler.rewind();
+      expect(audio.position, const Duration(seconds: 50));
+    },
+  );
+
+  test(
     'media session uses atomic playing state even while derived getter is stale',
     () async {
       expect(audio.playing, isFalse);

@@ -33,6 +33,23 @@ class MusicAudioHandler extends BaseAudioHandler
   }
 
   final AudioPlayer audioPlayer;
+  bool _fiveButtonControls = false;
+  bool get fiveButtonControls => _fiveButtonControls;
+
+  void setFiveButtonControls(bool enabled) {
+    if (enabled == _fiveButtonControls) return;
+    _fiveButtonControls = enabled;
+    final state = playbackState.value;
+    if (state.processingState == AudioProcessingState.idle) return;
+    playbackState.add(
+      state.copyWith(
+        controls: _controls(state.playing),
+        androidCompactActionIndices: _compactIndices,
+        updatePosition: audioPlayer.position,
+      ),
+    );
+  }
+
   bool _sourceReady = false;
   bool get sourceReady => _sourceReady;
   late final StreamSubscription<PlayerEvent> _playerSub;
@@ -374,6 +391,21 @@ class MusicAudioHandler extends BaseAudioHandler
   }
 
   @override
+  Future<void> rewind() => _seekSeconds(-10);
+
+  @override
+  Future<void> fastForward() => _seekSeconds(10);
+
+  Future<void> _seekSeconds(int seconds) async {
+    if (!_sourceReady) return;
+    final duration = audioPlayer.duration ?? mediaItem.value?.duration;
+    if (duration == null || duration <= Duration.zero) return;
+    final target = audioPlayer.position + Duration(seconds: seconds);
+    final ms = target.inMilliseconds.clamp(0, duration.inMilliseconds);
+    await seek(Duration(milliseconds: ms));
+  }
+
+  @override
   Future<void> skipToNext() async {
     cancelInterruptionResume();
     await _onNext?.call();
@@ -419,22 +451,43 @@ class MusicAudioHandler extends BaseAudioHandler
     );
   }
 
+  List<int> get _compactIndices =>
+      _fiveButtonControls ? const [1, 2, 3] : const [0, 1, 2];
+
+  List<MediaControl> _controls(bool playing) => [
+    if (_fiveButtonControls)
+      const MediaControl(
+        androidIcon: 'drawable/ic_replay_10',
+        label: '后退 10 秒',
+        action: MediaAction.rewind,
+      ),
+    MediaControl.skipToPrevious.copyWith(label: '上一首'),
+    // Standard PLAY_PAUSE (85) also works on OEM lock screens which
+    // discard audio_service's bypass MUTE/RECORD key codes for play/pause.
+    MediaControl(
+      androidIcon: _fiveButtonControls
+          ? (playing
+                ? 'drawable/ic_media_pause_circle'
+                : 'drawable/ic_media_play_circle')
+          : (playing
+                ? MediaControl.pause.androidIcon
+                : MediaControl.play.androidIcon),
+      label: playing ? '暂停' : '播放',
+      action: MediaAction.playPause,
+    ),
+    MediaControl.skipToNext.copyWith(label: '下一首'),
+    if (_fiveButtonControls)
+      const MediaControl(
+        androidIcon: 'drawable/ic_forward_10',
+        label: '前进 10 秒',
+        action: MediaAction.fastForward,
+      ),
+  ];
+
   PlaybackState _playbackStateForEvent(PlayerEvent event) {
     final playback = event.playbackEvent;
     return PlaybackState(
-      controls: [
-        MediaControl.skipToPrevious,
-        // Standard PLAY_PAUSE (85) also works on OEM lock screens which
-        // discard audio_service's bypass MUTE/RECORD key codes for play/pause.
-        MediaControl(
-          androidIcon: event.playing
-              ? MediaControl.pause.androidIcon
-              : MediaControl.play.androidIcon,
-          label: event.playing ? '暂停' : '播放',
-          action: MediaAction.playPause,
-        ),
-        MediaControl.skipToNext,
-      ],
+      controls: _controls(event.playing),
       systemActions: const {
         MediaAction.seek,
         MediaAction.seekBackward,
@@ -442,7 +495,7 @@ class MusicAudioHandler extends BaseAudioHandler
         MediaAction.skipToPrevious,
         MediaAction.skipToNext,
       },
-      androidCompactActionIndices: const [0, 1, 2],
+      androidCompactActionIndices: _compactIndices,
       processingState: const {
         ProcessingState.idle: AudioProcessingState.idle,
         ProcessingState.loading: AudioProcessingState.loading,

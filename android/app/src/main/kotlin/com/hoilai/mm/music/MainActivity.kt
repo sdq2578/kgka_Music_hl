@@ -131,6 +131,12 @@ class MainActivity : AudioServiceActivity() {
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kgka_music_hl/playback_notification")
             .setMethodCallHandler { call, result ->
+                if (call.method == "preferFiveButtons") {
+                    result.success(listOf(Build.MANUFACTURER, Build.BRAND).any {
+                        it.equals("vivo", ignoreCase = true) || it.equals("iQOO", ignoreCase = true)
+                    })
+                    return@setMethodCallHandler
+                }
                 if (call.method != "openSettings") {
                     result.notImplemented()
                     return@setMethodCallHandler

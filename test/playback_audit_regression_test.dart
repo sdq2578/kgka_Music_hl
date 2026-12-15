@@ -15,8 +15,10 @@ import 'package:kgka_music_hl/models/music_models.dart';
 import 'package:kgka_music_hl/services/cache_service.dart';
 import 'package:kgka_music_hl/services/music_api.dart';
 import 'package:kgka_music_hl/services/music_audio_handler.dart';
+import 'package:kgka_music_hl/services/playback_notification_settings.dart';
 import 'package:kgka_music_hl/services/playback_routing_guard.dart';
 import 'package:kgka_music_hl/ui/app_theme.dart';
+import 'package:kgka_music_hl/ui/pages/audio_interruption_settings_page.dart';
 import 'package:kgka_music_hl/ui/pages/home_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -246,6 +248,70 @@ void main() {
       expect(audio.playing, false);
     });
   }
+
+  testWidgets(
+    'Android lock screen layout follows device preference until changed',
+    (tester) async {
+      const channel = MethodChannel('kgka_music_hl/playback_notification');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var lookups = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'preferFiveButtons');
+        lookups++;
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final deviceDefault =
+          await PlaybackNotificationSettings.preferFiveButtons();
+      Future<PlayerController> createPlayer() async {
+        final session = _TestSession();
+        final handler = MusicAudioHandler(player: _EventPlayer())
+          ..setFiveButtonControls(deviceDefault);
+        final player = PlayerController(
+          _FmApi(),
+          handler,
+          audioSession: session,
+        );
+        addTearDown(() async {
+          player.dispose();
+          await session.close();
+        });
+        await tester.pump();
+        await player.settingsRestored;
+        return player;
+      }
+
+      final player = await createPlayer();
+      expect(player.fiveButtonControls, isTrue);
+      expect(lookups, 1);
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(home: AudioInterruptionSettingsPage(player: player)),
+      );
+      final label = find.text('锁屏五键布局');
+      await tester.scrollUntilVisible(label, 200);
+      await tester.ensureVisible(label);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.replay_10_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.forward_10_rounded), findsOneWidget);
+      expect(
+        tester.getCenter(find.byIcon(Icons.play_circle_fill_rounded)).dx,
+        closeTo(160, 1),
+      );
+      await tester.tap(label);
+      await tester.pumpAndSettle();
+      expect(player.fiveButtonControls, isFalse);
+      expect(find.byIcon(Icons.forward_10_rounded), findsNothing);
+      expect((await createPlayer()).fiveButtonControls, isFalse);
+      expect(lookups, 1);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   group('Playback event sequences', () {
     late _TestSession session;

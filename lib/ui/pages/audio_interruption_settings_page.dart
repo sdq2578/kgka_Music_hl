@@ -66,11 +66,10 @@ class AudioInterruptionSettingsPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 20),
                 // Settings card
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainer,
-                    borderRadius: BorderRadius.circular(AppRadius.lg),
-                  ),
+                Material(
+                  color: colorScheme.surfaceContainer,
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                  clipBehavior: Clip.antiAlias,
                   child: Column(
                     children: [
                       SwitchListTile(
@@ -111,11 +110,56 @@ class AudioInterruptionSettingsPage extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                if (!kIsWeb &&
+                    defaultTargetPlatform == TargetPlatform.android) ...[
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        SwitchListTile(
+                          value: player.fiveButtonControls,
+                          onChanged: player.setFiveButtonControls,
+                          title: const Text('锁屏五键布局'),
+                          subtitle: const Text('两侧增加后退和前进 10 秒。实际位置由系统决定。'),
+                        ),
+                        ExcludeSemantics(
+                          child: Container(
+                            margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            decoration: BoxDecoration(
+                              color: colorScheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(AppRadius.lg),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
+                                if (player.fiveButtonControls)
+                                  const Icon(Icons.replay_10_rounded, size: 22),
+                                const Icon(Icons.skip_previous_rounded),
+                                Icon(
+                                  player.isPlaying
+                                      ? Icons.pause_circle_filled_rounded
+                                      : Icons.play_circle_fill_rounded,
+                                  size: 34,
+                                  color: colorScheme.primary,
+                                ),
+                                const Icon(Icons.skip_next_rounded),
+                                if (player.fiveButtonControls)
+                                  const Icon(
+                                    Icons.forward_10_rounded,
+                                    size: 22,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   Card(
                     child: ListTile(
                       leading: const Icon(Icons.lock_outline_rounded),
-                      title: const Text('锁屏播放控制'),
+                      title: const Text('系统通知与锁屏权限'),
                       subtitle: const Text(
                         '在系统中允许 KA Music 通知及锁屏显示，可查看歌曲、暂停和切歌',
                       ),
@@ -129,6 +173,7 @@ class AudioInterruptionSettingsPage extends StatelessWidget {
                       },
                     ),
                   ),
+                ],
                 const SizedBox(height: 16),
                 // Compatibility notice
                 Container(

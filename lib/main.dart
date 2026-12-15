@@ -16,6 +16,7 @@ import 'services/cache_service.dart';
 import 'services/device_info_service.dart';
 import 'services/download_service.dart';
 import 'services/music_audio_handler.dart';
+import 'services/playback_notification_settings.dart';
 import 'services/music_api.dart';
 import 'ui/adaptive_layout.dart';
 import 'ui/app_theme.dart';
@@ -39,6 +40,11 @@ Future<void> main() async {
           config: MusicAudioHandler.serviceConfig,
         );
 
+  if (Platform.isAndroid) {
+    audioHandler.setFiveButtonControls(
+      await PlaybackNotificationSettings.preferFiveButtons(),
+    );
+  }
   final themeController = ThemeController();
   // 先检测车机，再加载设置：首次安装时据检测结果决定车机模式默认值。
   await themeController.detectAutomotive(const DeviceInfoService());

@@ -27,6 +27,49 @@ subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
+
+// audio_service 0.18.19 moves rewind/forward exclusively to PlaybackState
+// on Android 13+. Some OEM lock screens still render Notification.actions.
+// Keep the two transport actions on both surfaces without editing the pub cache.
+project(":audio_service") {
+    plugins.withId("com.android.library") {
+        val sources = layout.projectDirectory.dir("src/main/java")
+        val generated = layout.buildDirectory.dir("generated/kaMedia/java")
+        val service = "com/ryanheise/audioservice/AudioService.java"
+        val prepareMediaSources = tasks.register<Sync>("prepareKaMediaSources") {
+            from(sources)
+            into(generated)
+            filteringCharset = "UTF-8"
+            filesMatching(service) {
+                filter { line: String ->
+                    when (line.trim()) {
+                        "customActions.add(customAction);" -> """
+                            customActions.add(customAction);
+                            if (control.actionCode == PlaybackStateCompat.ACTION_REWIND ||
+                                control.actionCode == PlaybackStateCompat.ACTION_FAST_FORWARD) {
+                                nativeActions.add(createAction(control.icon, control.label, control.actionCode));
+                            }
+                        """.trimIndent()
+                        "if (Build.VERSION.SDK_INT < 33) {" ->
+                            "if (Build.VERSION.SDK_INT < 33 || nativeActions.size() == 5) {"
+                        else -> line
+                    }
+                }
+            }
+            doLast {
+                val patched = destinationDir.resolve(service).readText()
+                check("control.actionCode == PlaybackStateCompat.ACTION_REWIND" in patched &&
+                    "nativeActions.size() == 5" in patched) {
+                    "Review KA Music media controls after updating audio_service."
+                }
+            }
+        }
+        extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+            sourceSets.getByName("main").java.setSrcDirs(listOf(generated))
+        }
+        tasks.named("preBuild") { dependsOn(prepareMediaSources) }
+    }
+}
 subprojects {
     project.evaluationDependsOn(":app")
 }

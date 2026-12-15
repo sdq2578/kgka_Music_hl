@@ -44,6 +44,7 @@ class PlayerController extends ChangeNotifier {
       'settings.audio_interruption_enabled';
   static const _autoResumeAfterInterruptionSettingKey =
       'settings.auto_resume_after_interruption';
+  static const _fiveButtonControlsKey = 'settings.five_button_controls';
   static const _playbackSpeedSettingKey = 'settings.playback_speed';
   static const _desktopLyricsEnabledSettingKey =
       'settings.desktop_lyrics_enabled';
@@ -264,6 +265,7 @@ class PlayerController extends ChangeNotifier {
   double bassBoostStrength = 0.45;
   bool audioInterruptionEnabled = true;
   bool autoResumeAfterInterruption = true;
+  bool get fiveButtonControls => _audioHandler.fiveButtonControls;
   bool autoPlayOnDeviceConnected = false;
   bool volumeNormalizationEnabled = false;
   bool bluetoothLyricsEnabled = false;
@@ -1587,6 +1589,15 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setFiveButtonControls(bool enabled) async {
+    await settingsRestored;
+    if (_audioEffectsDisposed || fiveButtonControls == enabled) return;
+    _audioHandler.setFiveButtonControls(enabled);
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_fiveButtonControlsKey, enabled);
+  }
+
   Future<void> setDesktopLyricsEnabled(bool enabled) async {
     if (desktopLyricsEnabled == enabled) return;
     desktopLyricsEnabled = enabled;
@@ -2017,6 +2028,10 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> _restoreSettings() async {
     final prefs = await SharedPreferences.getInstance();
+    final fiveButtons = prefs.getBool(_fiveButtonControlsKey);
+    if (fiveButtons != null && !_audioEffectsDisposed) {
+      _audioHandler.setFiveButtonControls(fiveButtons);
+    }
     addListeningTimeEnabled =
         prefs.getBool(_listenTimeSettingKey) ?? addListeningTimeEnabled;
     keepScreenOnEnabled =
