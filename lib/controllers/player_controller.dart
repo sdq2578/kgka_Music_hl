@@ -197,6 +197,8 @@ class PlayerController extends ChangeNotifier {
   bool _isPersonalFmActive = false;
   bool _isLoadingPersonalFm = false;
   int _personalFmRequestSerial = 0;
+  int _playbackRequestSerial = 0;
+  int _pausedRequestSerial = -1;
   String? _completedSongHash;
   bool _isAppForeground = true;
   bool _desktopLyricsPreviewVisible = false;
@@ -401,6 +403,8 @@ class PlayerController extends ChangeNotifier {
     List<Song>? queue,
     bool preservePersonalFmSession = false,
   }) async {
+    final requestSerial = ++_playbackRequestSerial;
+    _pausedRequestSerial = -1;
     _audioHandler.cancelInterruptionResume();
     if (!preservePersonalFmSession) {
       _isPersonalFmActive = false;
@@ -444,6 +448,7 @@ class PlayerController extends ChangeNotifier {
         url = song.id;
       } else {
         final playUrl = await _resolvePlayUrl(song);
+        if (requestSerial != _playbackRequestSerial) return;
         if (playUrl.url.isEmpty) {
           throw Exception(
             song.isCloudDrive
@@ -456,16 +461,21 @@ class PlayerController extends ChangeNotifier {
         url = playUrl.url;
         networkUrl = playUrl.url;
       }
+      if (requestSerial != _playbackRequestSerial) return;
       await _audioHandler.loadSong(
         song: song,
         url: url,
         queueSongs: this.queue,
         queueIndex: currentIndex,
       );
+      if (requestSerial != _playbackRequestSerial) return;
       isPreparing = false;
       notifyListeners();
       unawaited(loadLyrics(song));
-      await _audioHandler.play();
+      if (_pausedRequestSerial != requestSerial) {
+        await _audioHandler.play();
+      }
+      if (requestSerial != _playbackRequestSerial) return;
       // 记录播放历史与本地播放统计（后台执行，不阻塞播放）
       unawaited(_historyService.record(song));
       unawaited(_statsService.recordPlay(song));
@@ -476,6 +486,7 @@ class PlayerController extends ChangeNotifier {
         );
       }
     } catch (error) {
+      if (requestSerial != _playbackRequestSerial) return;
       errorMessage = song.source == SongSource.local
           ? localPlaybackError(error)
           : error.toString();
@@ -484,10 +495,12 @@ class PlayerController extends ChangeNotifier {
       isPreparing = false;
       notifyListeners();
     } finally {
-      _isChangingSource = false;
-      if (isPreparing) {
-        isPreparing = false;
-        notifyListeners();
+      if (requestSerial == _playbackRequestSerial) {
+        _isChangingSource = false;
+        if (isPreparing) {
+          isPreparing = false;
+          notifyListeners();
+        }
       }
     }
   }
@@ -929,8 +942,13 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> loadLyrics(Song song) async {
+    final requestSerial = _playbackRequestSerial;
     final cache = cacheService;
     final cacheKey = 'cache_lyric_${song.hash}';
+
+    bool isCurrent() =>
+        requestSerial == _playbackRequestSerial &&
+        currentSong?.hash == song.hash;
 
     if (song.source == SongSource.local) {
       final lines = await LocalLyricsService(
@@ -938,7 +956,7 @@ class PlayerController extends ChangeNotifier {
         cache: cache,
         embeddedLyricsReader: localMusic?.getEmbeddedLyrics,
       ).load(song);
-      if (currentSong?.hash == song.hash) {
+      if (isCurrent()) {
         lyrics = lines;
         notifyListeners();
         _syncDesktopLyrics();
@@ -959,7 +977,7 @@ class PlayerController extends ChangeNotifier {
         );
         if (cached != null &&
             !listEquals(lyrics, cached.data) &&
-            currentSong?.hash == song.hash) {
+            isCurrent()) {
           lyrics = cached.data;
           notifyListeners();
           _syncDesktopLyrics();
@@ -970,7 +988,7 @@ class PlayerController extends ChangeNotifier {
     // 2. 后台静默刷新
     try {
       final fresh = await _api.lyrics(song);
-      if (currentSong?.hash != song.hash) return; // 已切歌，丢弃
+      if (!isCurrent()) return; // 已切歌，丢弃
       if (!listEquals(lyrics, fresh)) {
         lyrics = fresh;
         notifyListeners();
@@ -984,18 +1002,27 @@ class PlayerController extends ChangeNotifier {
         );
       }
     } catch (_) {
-      if (currentSong?.hash == song.hash && lyrics.isEmpty) {
+      if (isCurrent() && lyrics.isEmpty) {
         lyrics = const [];
         notifyListeners();
       }
     }
-    if (currentSong?.hash == song.hash) {
+    if (isCurrent()) {
       _syncDesktopLyrics();
     }
   }
 
   Future<void> togglePlay() async {
-    if (isPreparing) return;
+    if (isPreparing) {
+      if (_pausedRequestSerial != _playbackRequestSerial) {
+        _pausedRequestSerial = _playbackRequestSerial;
+        await _audioHandler.pause();
+      } else {
+        _pausedRequestSerial = -1;
+      }
+      notifyListeners();
+      return;
+    }
     final song = currentSong;
     if (errorMessage != null && song != null) {
       await playSong(song, preservePersonalFmSession: _isPersonalFmActive);
@@ -1206,6 +1233,8 @@ class PlayerController extends ChangeNotifier {
       return;
     }
 
+    final requestSerial = ++_playbackRequestSerial;
+    _pausedRequestSerial = -1;
     final resumePlayback = isPlaying;
     final targetPosition = smoothPosition;
     isPreparing = true;
@@ -1236,22 +1265,26 @@ class PlayerController extends ChangeNotifier {
             hashOnly: _isPersonalFmActive,
           );
         }
+        if (requestSerial != _playbackRequestSerial) return;
         if (playUrl.url.isEmpty) {
           throw Exception('当前音质暂时没有可播放地址');
         }
         url = playUrl.url;
         networkUrl = playUrl.url;
       }
+      if (requestSerial != _playbackRequestSerial) return;
       await _audioHandler.loadSong(
         song: song,
         url: url,
         queueSongs: queue,
         queueIndex: currentIndex,
       );
+      if (requestSerial != _playbackRequestSerial) return;
       if (targetPosition > Duration.zero) {
         await _audioHandler.seek(_clampPosition(targetPosition));
       }
-      if (resumePlayback) {
+      if (requestSerial != _playbackRequestSerial) return;
+      if (resumePlayback && _pausedRequestSerial != requestSerial) {
         await _audioHandler.play();
       }
       // 切音质后后台缓存
@@ -1261,10 +1294,13 @@ class PlayerController extends ChangeNotifier {
         );
       }
     } catch (error) {
+      if (requestSerial != _playbackRequestSerial) return;
       errorMessage = error.toString();
     } finally {
-      isPreparing = false;
-      notifyListeners();
+      if (requestSerial == _playbackRequestSerial) {
+        isPreparing = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -2384,6 +2420,8 @@ class PlayerController extends ChangeNotifier {
   Future<void> prepareRestoredSong({bool autoPlay = false}) async {
     final song = currentSong;
     if (song == null) return;
+    final requestSerial = ++_playbackRequestSerial;
+    _pausedRequestSerial = -1;
     climax = null;
     unawaited(_loadClimax(song));
 
@@ -2403,9 +2441,11 @@ class PlayerController extends ChangeNotifier {
         url = song.id;
       } else {
         final playUrl = await _resolvePlayUrl(song);
+        if (requestSerial != _playbackRequestSerial) return;
         if (playUrl.url.isEmpty) return;
         url = playUrl.url;
       }
+      if (requestSerial != _playbackRequestSerial) return;
 
       await _audioHandler.loadSong(
         song: song,
@@ -2413,21 +2453,24 @@ class PlayerController extends ChangeNotifier {
         queueSongs: queue,
         queueIndex: currentIndex,
       );
+      if (requestSerial != _playbackRequestSerial) return;
 
       // 跳转到保存的进度
       if (restoredPosition > Duration.zero) {
         await _audioHandler.seek(_clampPosition(restoredPosition));
       }
+      if (requestSerial != _playbackRequestSerial) return;
 
       unawaited(loadLyrics(song));
       _startPositionSaving();
-      if (autoPlay) {
+      if (autoPlay && _pausedRequestSerial != requestSerial) {
         await _audioHandler.play();
         // 记录播放历史与本地播放统计（后台执行，不阻塞播放）
         unawaited(_historyService.record(song));
         unawaited(_statsService.recordPlay(song));
       }
     } catch (e) {
+      if (requestSerial != _playbackRequestSerial) return;
       errorMessage = song.source == SongSource.local
           ? localPlaybackError(e)
           : e.toString();
@@ -2435,8 +2478,10 @@ class PlayerController extends ChangeNotifier {
       _setPositionBase(Duration.zero, playing: false);
       debugPrint('[KA Music] Failed to prepare restored song: $e');
     } finally {
-      isPreparing = false;
-      notifyListeners();
+      if (requestSerial == _playbackRequestSerial) {
+        isPreparing = false;
+        notifyListeners();
+      }
     }
   }
 }

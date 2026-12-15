@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:kgka_music_hl/models/music_models.dart';
 import 'package:kgka_music_hl/services/music_audio_handler.dart';
 import 'fixtures/fake_audio_player.dart';
@@ -247,4 +250,189 @@ void main() {
       expect(previous, 1);
     },
   );
+
+  test(
+    'track switch mutes temporarily without pausing and restores actual volume',
+    () async {
+      final spy = _TrackSwitchSpyPlayer()..volume = 0.65;
+      final trackHandler = MusicAudioHandler(player: spy);
+      addTearDown(trackHandler.close);
+
+      await trackHandler.loadSong(
+        song: const Song(
+          id: '/tmp/a.mp3',
+          hash: 'a',
+          title: 'A',
+          artist: 'Artist',
+          duration: Duration(minutes: 3),
+          source: SongSource.local,
+        ),
+        url: '/tmp/a.mp3',
+        queueSongs: const [],
+        queueIndex: 0,
+      );
+      await trackHandler.play();
+      spy.actions.clear();
+
+      await trackHandler.loadSong(
+        song: const Song(
+          id: '/tmp/b.mp3',
+          hash: 'b',
+          title: 'B',
+          artist: 'Artist',
+          duration: Duration(minutes: 3),
+          source: SongSource.local,
+        ),
+        url: '/tmp/b.mp3',
+        queueSongs: const [],
+        queueIndex: 0,
+      );
+
+      expect(spy.actions, contains('setVolume:0.0'));
+      expect(spy.actions, isNot(contains('pause')));
+      expect(spy.volume, closeTo(0.65, 0.001));
+    },
+  );
+
+  test(
+    'duck interruption during track switch preserves original volume after duck ends',
+    () async {
+      final spy = _TrackSwitchSpyPlayer()..volume = 0.8;
+      final trackHandler = MusicAudioHandler(player: spy);
+      addTearDown(trackHandler.close);
+      final gate = Completer<void>();
+      spy.loadGate = gate;
+
+      final loading = trackHandler.loadSong(
+        song: const Song(
+          id: '/tmp/a.mp3',
+          hash: 'a',
+          title: 'A',
+          artist: 'Artist',
+          duration: Duration(minutes: 3),
+          source: SongSource.local,
+        ),
+        url: '/tmp/a.mp3',
+        queueSongs: const [],
+        queueIndex: 0,
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      await trackHandler.handleInterruption(
+        AudioInterruptionEvent(true, AudioInterruptionType.duck),
+        autoResume: true,
+      );
+      gate.complete();
+      await loading;
+      expect(spy.volume, closeTo(0.2, 0.001));
+
+      await trackHandler.handleInterruption(
+        AudioInterruptionEvent(false, AudioInterruptionType.duck),
+        autoResume: true,
+      );
+      expect(spy.volume, closeTo(0.8, 0.001));
+    },
+  );
+
+  test(
+    'stale loadSong failure does not stop or mute newer track',
+    () async {
+      final spy = _TrackSwitchSpyPlayer()..volume = 0.7;
+      final trackHandler = MusicAudioHandler(player: spy);
+      addTearDown(trackHandler.close);
+
+      final firstGate = Completer<void>();
+      spy.nextGate = firstGate;
+      spy.failNextLoad = true;
+      final firstLoad = trackHandler.loadSong(
+        song: const Song(
+          id: '/tmp/first.mp3',
+          hash: 'first',
+          title: 'First',
+          artist: 'Artist',
+          duration: Duration(minutes: 3),
+          source: SongSource.local,
+        ),
+        url: '/tmp/first.mp3',
+        queueSongs: const [],
+        queueIndex: 0,
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      spy.nextGate = null;
+      spy.failNextLoad = false;
+      await trackHandler.loadSong(
+        song: const Song(
+          id: '/tmp/second.mp3',
+          hash: 'second',
+          title: 'Second',
+          artist: 'Artist',
+          duration: Duration(minutes: 3),
+          source: SongSource.local,
+        ),
+        url: '/tmp/second.mp3',
+        queueSongs: const [],
+        queueIndex: 0,
+      );
+      await trackHandler.play();
+      spy.actions.clear();
+
+      firstGate.complete();
+      await firstLoad;
+
+      expect(spy.playing, isTrue);
+      expect(spy.actions, isNot(contains('stop')));
+      expect(spy.volume, closeTo(0.7, 0.001));
+    },
+  );
+}
+
+class _TrackSwitchSpyPlayer extends FakeAudioPlayer {
+  final List<String> actions = [];
+  Completer<void>? loadGate;
+  Completer<void>? nextGate;
+  bool failNextLoad = false;
+
+  @override
+  Future<void> pause() async {
+    actions.add('pause');
+    await super.pause();
+  }
+
+  @override
+  Future<void> stop() async {
+    actions.add('stop');
+    await super.stop();
+  }
+
+  @override
+  Future<void> setVolume(double value) async {
+    actions.add('setVolume:$value');
+    await super.setVolume(value);
+  }
+
+  @override
+  Future<Duration?> setAudioSource(
+    AudioSource source, {
+    bool preload = true,
+    int? initialIndex,
+    Duration? initialPosition,
+  }) async {
+    final gate = nextGate ?? loadGate;
+    final shouldFail = failNextLoad;
+    nextGate = null;
+    failNextLoad = false;
+    if (gate != null) {
+      await gate.future;
+    }
+    if (shouldFail) {
+      throw PlayerException(0, 'stale load failed', 0);
+    }
+    return super.setAudioSource(
+      source,
+      preload: preload,
+      initialIndex: initialIndex,
+      initialPosition: initialPosition,
+    );
+  }
 }

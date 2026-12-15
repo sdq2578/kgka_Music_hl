@@ -42,7 +42,9 @@ class MusicAudioHandler extends BaseAudioHandler
   bool _appForeground = true;
   int _foregroundGeneration = 0;
   double? _volumeBeforeDuck;
+  double? _volumeBeforeTrackSwitch;
   int _transportGeneration = 0;
+  int _loadGeneration = 0;
 
   void cancelInterruptionResume() {
     _resumeAfterInterruption = false;
@@ -108,9 +110,13 @@ class MusicAudioHandler extends BaseAudioHandler
       }
       switch (event.type) {
         case AudioInterruptionType.duck:
-          if (audioPlayer.playing && _volumeBeforeDuck == null) {
-            _volumeBeforeDuck = audioPlayer.volume;
-            await audioPlayer.setVolume(_volumeBeforeDuck! * .25);
+          if ((audioPlayer.playing || _volumeBeforeTrackSwitch != null) &&
+              _volumeBeforeDuck == null) {
+            final baseVolume = _volumeBeforeTrackSwitch ?? audioPlayer.volume;
+            _volumeBeforeDuck = baseVolume;
+            if (_volumeBeforeTrackSwitch == null) {
+              await audioPlayer.setVolume(baseVolume * .25);
+            }
           }
         case AudioInterruptionType.pause:
           _resumeAfterInterruption =
@@ -172,14 +178,30 @@ class MusicAudioHandler extends BaseAudioHandler
     _onPrevious = null;
   }
 
+  Future<void> _restoreTrackSwitchVolume() async {
+    final targetVolume = _volumeBeforeTrackSwitch;
+    _volumeBeforeTrackSwitch = null;
+    if (targetVolume == null) return;
+    if (_volumeBeforeDuck != null) {
+      // 切歌期间若发生了导航降音，保留降音状态并把目标音量写入 _volumeBeforeDuck
+      _volumeBeforeDuck = targetVolume;
+      await audioPlayer.setVolume(targetVolume * .25);
+    } else {
+      await audioPlayer.setVolume(targetVolume);
+    }
+  }
+
   Future<void> loadSong({
     required Song song,
     required String url,
     required List<Song> queueSongs,
     required int queueIndex,
   }) async {
+    final loadGeneration = ++_loadGeneration;
     cancelInterruptionResume();
     await _restoreDuckVolume();
+    if (loadGeneration != _loadGeneration) return;
+
     _currentSong = song;
     _queueIndex = queueIndex < 0 ? 0 : queueIndex;
     final currentItem = _mediaItemFor(song);
@@ -190,23 +212,38 @@ class MusicAudioHandler extends BaseAudioHandler
     }
     mediaItem.add(currentItem);
     _sourceReady = false;
-    try {
-      // A rejected local file must not leave the previous song playing under
-      // the new title, including when transport controls come from Android.
-      await audioPlayer.pause();
-      final isNetwork = url.startsWith('http://') || url.startsWith('https://');
-      if (!isNetwork) {
-        final issue = unsupportedLocalAudio(url);
-        if (issue != null) throw issue;
+
+    final isNetwork = url.startsWith('http://') || url.startsWith('https://');
+    if (!isNetwork) {
+      final issue = unsupportedLocalAudio(url);
+      if (issue != null) {
+        await audioPlayer.pause();
+        await audioPlayer.stop();
+        await _restoreTrackSwitchVolume();
+        throw issue;
       }
+    }
+
+    // 记录切歌前的实际音量并在加载新音源期间临时静音，避免切歌前先 pause() 导致熄屏丢焦点
+    _volumeBeforeTrackSwitch ??= _volumeBeforeDuck ?? audioPlayer.volume;
+    if (audioPlayer.volume != 0) {
+      await audioPlayer.setVolume(0);
+    }
+    if (loadGeneration != _loadGeneration) return;
+
+    try {
       if (isNetwork) {
         await audioPlayer.setUrl(url);
       } else {
         await audioPlayer.setAudioSource(AudioSource.file(url));
       }
+      if (loadGeneration != _loadGeneration) return;
       _sourceReady = true;
       _updateDuration(audioPlayer.duration);
+      await _restoreTrackSwitchVolume();
     } catch (_) {
+      if (loadGeneration != _loadGeneration) return;
+      await _restoreTrackSwitchVolume();
       await audioPlayer.stop();
       rethrow;
     }
@@ -293,6 +330,7 @@ class MusicAudioHandler extends BaseAudioHandler
   Future<void> pause() async {
     cancelInterruptionResume();
     await audioPlayer.pause();
+    await _restoreTrackSwitchVolume();
     await _restoreDuckVolume();
   }
 
@@ -317,6 +355,7 @@ class MusicAudioHandler extends BaseAudioHandler
   Future<void> stop() async {
     cancelInterruptionResume();
     await audioPlayer.stop();
+    await _restoreTrackSwitchVolume();
     await _restoreDuckVolume();
   }
 
