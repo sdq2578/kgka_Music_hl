@@ -979,6 +979,7 @@ class PlayerController extends ChangeNotifier {
     final cacheKey = 'cache_lyric_${song.hash}';
 
     bool isCurrent() =>
+        !_audioEffectsDisposed &&
         requestSerial == _playbackRequestSerial &&
         currentSong?.hash == song.hash;
 
