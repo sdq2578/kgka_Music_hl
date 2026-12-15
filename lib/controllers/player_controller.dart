@@ -429,6 +429,18 @@ class PlayerController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<void> playStartupRecommendation(List<Song> songs) async {
+    if (songs.isEmpty) return;
+    await settingsRestored;
+    if (!routingGuard.canAutoPlayOnStartup(
+      autoPlaySettingEnabled: autoPlayOnStartupEnabled,
+    )) {
+      return;
+    }
+    if (isPlaying || isPreparing) return;
+    await playSong(songs.first, queue: songs);
+  }
+
   Future<void> playSong(
     Song song, {
     List<Song>? queue,
@@ -504,7 +516,10 @@ class PlayerController extends ChangeNotifier {
       isPreparing = false;
       notifyListeners();
       unawaited(loadLyrics(song));
-      if (_pausedRequestSerial != requestSerial) {
+      if (_pausedRequestSerial != requestSerial &&
+          !routingGuard.inInterruption &&
+          routingGuard.pauseReason != PlaybackPauseReason.manual &&
+          !routingGuard.disconnectHold) {
         await _audioHandler.play();
       }
       if (requestSerial != _playbackRequestSerial) return;
@@ -519,6 +534,7 @@ class PlayerController extends ChangeNotifier {
       }
     } catch (error) {
       if (requestSerial != _playbackRequestSerial) return;
+      await _audioHandler.stop();
       errorMessage = song.source == SongSource.local
           ? localPlaybackError(error)
           : error.toString();
@@ -545,6 +561,7 @@ class PlayerController extends ChangeNotifier {
 
     _isLoadingPersonalFm = true;
     final requestSerial = ++_personalFmRequestSerial;
+    _markUserPlayback();
     errorMessage = null;
     notifyListeners();
     try {
@@ -552,6 +569,11 @@ class PlayerController extends ChangeNotifier {
           ? List<Song>.of(initialSongs!)
           : await _api.personalFm();
       if (requestSerial != _personalFmRequestSerial) {
+        return false;
+      }
+      if (routingGuard.pauseReason == PlaybackPauseReason.manual ||
+          routingGuard.pauseReason == PlaybackPauseReason.deviceDisconnected ||
+          routingGuard.inInterruption) {
         return false;
       }
       if (songs.isEmpty) {
@@ -1272,6 +1294,7 @@ class PlayerController extends ChangeNotifier {
     final resumePlayback = isPlaying;
     final targetPosition = smoothPosition;
     isPreparing = true;
+    _isChangingSource = true;
     errorMessage = null;
     notifyListeners();
 
@@ -1318,7 +1341,11 @@ class PlayerController extends ChangeNotifier {
         await _audioHandler.seek(_clampPosition(targetPosition));
       }
       if (requestSerial != _playbackRequestSerial) return;
-      if (resumePlayback && _pausedRequestSerial != requestSerial) {
+      if (resumePlayback &&
+          _pausedRequestSerial != requestSerial &&
+          !routingGuard.inInterruption &&
+          routingGuard.pauseReason != PlaybackPauseReason.manual &&
+          !routingGuard.disconnectHold) {
         await _audioHandler.play();
       }
       // 切音质后后台缓存
@@ -1332,6 +1359,7 @@ class PlayerController extends ChangeNotifier {
       errorMessage = error.toString();
     } finally {
       if (requestSerial == _playbackRequestSerial) {
+        _isChangingSource = false;
         isPreparing = false;
         notifyListeners();
       }
@@ -1349,6 +1377,9 @@ class PlayerController extends ChangeNotifier {
         _autoResumeTimer?.cancel();
         if (event.begin) {
           routingGuard.markInterruption(active: true);
+          if (event.type != AudioInterruptionType.duck) {
+            _pausedRequestSerial = _playbackRequestSerial;
+          }
         } else if (event.type != AudioInterruptionType.duck) {
           routingGuard.markInterruption(active: false);
         }
@@ -2210,6 +2241,11 @@ class PlayerController extends ChangeNotifier {
       }
 
       queue = [...queue, ...additions];
+      if (routingGuard.pauseReason == PlaybackPauseReason.manual ||
+          routingGuard.pauseReason == PlaybackPauseReason.deviceDisconnected ||
+          routingGuard.inInterruption) {
+        return;
+      }
       await playSong(
         additions.first,
         queue: queue,
@@ -2503,6 +2539,7 @@ class PlayerController extends ChangeNotifier {
       _startPositionSaving();
       if (autoPlay &&
           _pausedRequestSerial != requestSerial &&
+          !routingGuard.inInterruption &&
           routingGuard.canAutoPlayOnStartup(autoPlaySettingEnabled: autoPlay)) {
         _markUserPlayback();
         await _audioHandler.play();

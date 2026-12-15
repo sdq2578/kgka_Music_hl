@@ -86,6 +86,7 @@ class MusicAudioHandler extends BaseAudioHandler
         !audioPlayer.playing &&
         audioPlayer.processingState != ProcessingState.completed) {
       await _play(
+        restoreDuck: true,
         stillAllowed: () =>
             _appForeground && _foregroundGeneration == foregroundGeneration,
       );
@@ -207,7 +208,6 @@ class MusicAudioHandler extends BaseAudioHandler
   }) async {
     final loadGeneration = ++_loadGeneration;
     cancelInterruptionResume();
-    await _restoreDuckVolume();
     if (loadGeneration != _loadGeneration) return;
 
     _currentSong = song;
@@ -309,10 +309,16 @@ class MusicAudioHandler extends BaseAudioHandler
     return _play();
   }
 
-  Future<void> _play({bool Function()? stillAllowed}) async {
+  Future<void> _play({
+    bool Function()? stillAllowed,
+    bool restoreDuck = false,
+  }) async {
     cancelInterruptionResume();
     final generation = _transportGeneration;
-    await _restoreDuckVolume();
+    await _restoreTrackSwitchVolume();
+    if (restoreDuck) {
+      await _restoreDuckVolume();
+    }
     if (!_sourceReady ||
         generation != _transportGeneration ||
         stillAllowed?.call() == false) {

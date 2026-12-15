@@ -313,10 +313,15 @@ class _HomePageState extends State<HomePage> {
           : Duration.zero;
       Future<void>.delayed(delay, () {
         if (!mounted || generation != _feed.generation) return;
-        // 二次校验：等待期间用户可能已手动开始播放或关闭开关。
+        // 二次校验：等待期间用户可能已手动开始播放或关闭开关，或存在断连挂起保护。
         if (!widget.player.autoPlayOnStartupEnabled) return;
+        if (!widget.player.routingGuard.canAutoPlayOnStartup(
+          autoPlaySettingEnabled: widget.player.autoPlayOnStartupEnabled,
+        )) {
+          return;
+        }
         if (widget.player.isPlaying) return;
-        widget.player.playSong(songs.first, queue: songs);
+        unawaited(widget.player.playStartupRecommendation(songs));
       });
     });
   }

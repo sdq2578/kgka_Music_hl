@@ -28,23 +28,16 @@ class PlaybackRoutingGuard {
 
   /// 判断设备是否为可用于音乐自动续播的外部媒体输出设备。
   ///
-  /// 明确排除 [AudioDeviceType.bluetoothSco]（纯蓝牙通话通道）以及内置扬声器/听筒，
-  /// 避免车机仅连接通话通道时误触发媒体自动播放。
-  // ignore: experimental_member_use
+  /// 明确排除仅支持输入的设备（`!device.isOutput`）、[AudioDeviceType.bluetoothSco]
+  /// （纯蓝牙通话通道）以及内置扬声器/听筒，避免误触发媒体自动播放。
   static bool isMediaOutputDevice(AudioDevice device) {
-    // ignore: experimental_member_use
+    if (!device.isOutput) return false;
     switch (device.type) {
-      // ignore: experimental_member_use
       case AudioDeviceType.bluetoothA2dp:
-      // ignore: experimental_member_use
       case AudioDeviceType.bluetoothLe:
-      // ignore: experimental_member_use
       case AudioDeviceType.wiredHeadset:
-      // ignore: experimental_member_use
       case AudioDeviceType.wiredHeadphones:
-      // ignore: experimental_member_use
       case AudioDeviceType.carAudio:
-      // ignore: experimental_member_use
       case AudioDeviceType.usbAudio:
         return true;
       default:
@@ -67,6 +60,8 @@ class PlaybackRoutingGuard {
   }
 
   /// 蓝牙或有线输出断开（becomingNoisy）。
+  ///
+  /// 不清除 [inInterruption]，确保通话期间断连后即使重连也不会在通话结束前外放。
   void markDeviceDisconnected() {
     // 若用户本来就是手动暂停，保留 manual 归因，避免重连后误以为是断连恢复而自动外放；
     // 但仍设置 disconnectHold 防止冷启动意外自动外放。
@@ -74,7 +69,6 @@ class PlaybackRoutingGuard {
       pauseReason = PlaybackPauseReason.deviceDisconnected;
     }
     disconnectHold = true;
-    inInterruption = false;
   }
 
   /// 系统音频打断开始/结束。
