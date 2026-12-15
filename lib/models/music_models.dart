@@ -798,6 +798,7 @@ class Song {
     'title': title,
     'artist': artist,
     'hash': hash,
+    'source': source.name,
     'albumId': albumId,
     'albumAudioId': albumAudioId,
     'albumName': albumName,
@@ -810,11 +811,28 @@ class Song {
   };
 
   factory Song.fromCache(Map<String, dynamic> json) {
+    final id = asString(json['id']) ?? '';
+    final hash = asString(json['hash']) ?? '';
+    final isCloudDrive = json['isCloudDrive'] == true;
+    // 旧队列未保存来源。只识别本地扫描和网易云转换时生成的明确标识。
+    final source = switch (json['source']) {
+      'local' => SongSource.local,
+      'netease' => SongSource.netease,
+      null
+          when !isCloudDrive &&
+              id == hash &&
+              (id.startsWith('/') || RegExp(r'^[A-Za-z]:[\\/]').hasMatch(id)) =>
+        SongSource.local,
+      null when !isCloudDrive && id.isNotEmpty && hash == 'ne_$id' =>
+        SongSource.netease,
+      _ => SongSource.kugou,
+    };
     return Song(
-      id: asString(json['id']) ?? '',
+      id: id,
       title: asString(json['title']) ?? '未知歌曲',
       artist: asString(json['artist']) ?? '未知艺人',
-      hash: asString(json['hash']) ?? '',
+      hash: hash,
+      source: source,
       albumId: asString(json['albumId']),
       albumAudioId: asString(json['albumAudioId']),
       albumName: asString(json['albumName']),
@@ -831,7 +849,7 @@ class Song {
           )
           .where((artist) => artist.name.isNotEmpty)
           .toList(),
-      isCloudDrive: json['isCloudDrive'] == true,
+      isCloudDrive: isCloudDrive,
     );
   }
 }

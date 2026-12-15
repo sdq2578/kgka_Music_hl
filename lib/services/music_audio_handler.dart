@@ -34,6 +34,7 @@ class MusicAudioHandler extends BaseAudioHandler
 
   final AudioPlayer audioPlayer;
   bool _sourceReady = false;
+  bool get sourceReady => _sourceReady;
   late final StreamSubscription<PlayerEvent> _playerSub;
   late final StreamSubscription<double> _speedSub;
   PlayerEvent? _lastEvent;
@@ -65,6 +66,7 @@ class MusicAudioHandler extends BaseAudioHandler
   Future<void> resumeOnAppReturn({
     required bool autoResume,
     required Future<bool> Function() canResume,
+    void Function()? onResumed,
   }) async {
     final generation = _transportGeneration;
     final foregroundGeneration = _foregroundGeneration;
@@ -87,6 +89,7 @@ class MusicAudioHandler extends BaseAudioHandler
         audioPlayer.processingState != ProcessingState.completed) {
       await _play(
         restoreDuck: true,
+        onStarted: onResumed,
         stillAllowed: () =>
             _appForeground && _foregroundGeneration == foregroundGeneration,
       );
@@ -100,9 +103,9 @@ class MusicAudioHandler extends BaseAudioHandler
     required bool autoResume,
   }) async {
     if (event.begin) {
-      _transportGeneration++;
-      if (!autoResume) cancelInterruptionResume();
       if (event.type != AudioInterruptionType.duck) {
+        _transportGeneration++;
+        if (!autoResume) cancelInterruptionResume();
         _resumeOnAppReturn =
             autoResume &&
             (_resumeOnAppReturn ||
@@ -111,8 +114,7 @@ class MusicAudioHandler extends BaseAudioHandler
       }
       switch (event.type) {
         case AudioInterruptionType.duck:
-          if ((audioPlayer.playing || _volumeBeforeTrackSwitch != null) &&
-              _volumeBeforeDuck == null) {
+          if (_volumeBeforeDuck == null) {
             final baseVolume = _volumeBeforeTrackSwitch ?? audioPlayer.volume;
             _volumeBeforeDuck = baseVolume;
             if (_volumeBeforeTrackSwitch == null) {
@@ -148,7 +150,10 @@ class MusicAudioHandler extends BaseAudioHandler
   Future<void> _restoreDuckVolume() async {
     final volume = _volumeBeforeDuck;
     _volumeBeforeDuck = null;
-    if (volume != null) await audioPlayer.setVolume(volume);
+    // 音源还没准备好时保持静音，交由切歌完成时恢复原始音量。
+    if (volume != null && _volumeBeforeTrackSwitch == null) {
+      await audioPlayer.setVolume(volume);
+    }
   }
 
   void _updateDuration(Duration? duration) {
@@ -163,7 +168,7 @@ class MusicAudioHandler extends BaseAudioHandler
 
   Future<void> Function()? _onNext;
   Future<void> Function()? _onPrevious;
-  void Function()? _onManualPlay;
+  Future<void> Function()? _onManualPlay;
   void Function()? _onManualPause;
   int _queueIndex = 0;
   Song? _currentSong;
@@ -171,7 +176,7 @@ class MusicAudioHandler extends BaseAudioHandler
   void attachTransportControls({
     required Future<void> Function() onNext,
     required Future<void> Function() onPrevious,
-    void Function()? onManualPlay,
+    Future<void> Function()? onManualPlay,
     void Function()? onManualPause,
   }) {
     _onNext = onNext;
@@ -304,15 +309,20 @@ class MusicAudioHandler extends BaseAudioHandler
   }
 
   @override
-  Future<void> play() {
-    _onManualPlay?.call();
-    return _play();
-  }
+  Future<void> play() => _onManualPlay?.call() ?? _play();
+
+  /// 已经由控制器校验过的起播请求，不再转发为锁屏手动播放。
+  Future<void> playPrepared({
+    bool Function()? stillAllowed,
+    void Function()? onStarted,
+  }) => _play(stillAllowed: stillAllowed, onStarted: onStarted);
 
   Future<void> _play({
     bool Function()? stillAllowed,
+    void Function()? onStarted,
     bool restoreDuck = false,
   }) async {
+    if (!_sourceReady || stillAllowed?.call() == false) return;
     cancelInterruptionResume();
     final generation = _transportGeneration;
     await _restoreTrackSwitchVolume();
@@ -341,6 +351,10 @@ class MusicAudioHandler extends BaseAudioHandler
         );
       }),
     );
+    // just_audio 的 play() Future 持续到暂停或播完，playing 则在起播请求时更新。
+    if (generation == _transportGeneration && audioPlayer.playing) {
+      onStarted?.call();
+    }
   }
 
   @override
@@ -377,6 +391,13 @@ class MusicAudioHandler extends BaseAudioHandler
     await audioPlayer.stop();
     await _restoreTrackSwitchVolume();
     await _restoreDuckVolume();
+  }
+
+  /// 地址解析失败可能发生在 loadSong 前，旧音源此时仍可被系统播放键唤起。
+  Future<void> invalidateSource() {
+    _loadGeneration++;
+    _sourceReady = false;
+    return stop();
   }
 
   Future<void> close() async {

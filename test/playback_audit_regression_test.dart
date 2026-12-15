@@ -1,9 +1,11 @@
 // ignore_for_file: experimental_member_use
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:kgka_music_hl/controllers/player_controller.dart';
@@ -243,6 +245,370 @@ void main() {
       await change;
       expect(audio.playing, false);
     });
+  }
+
+  group('Playback event sequences', () {
+    late _TestSession session;
+    late _FmApi api;
+    late _EventPlayer audio;
+    late MusicAudioHandler handler;
+    late PlayerController player;
+    final songs = [_onlineSong(1), _onlineSong(2)];
+    final headset = _device(true);
+    const channel = MethodChannel('kgka_music_hl/playback_app_return');
+
+    void scenario(String name, WidgetTesterCallback body) {
+      testWidgets(name, (tester) async {
+        session = _TestSession();
+        api = _FmApi();
+        audio = _EventPlayer()..volume = .8;
+        handler = MusicAudioHandler(player: audio);
+        player = PlayerController(api, handler, audioSession: session);
+        final messenger = tester.binding.defaultBinaryMessenger;
+        try {
+          await tester.pump();
+          await player.settingsRestored;
+          expect(session.devices.hasListener, isTrue);
+          await body(tester);
+        } finally {
+          messenger.setMockMethodCallHandler(channel, null);
+          player.dispose();
+          await session.close();
+          await tester.pump();
+        }
+      });
+    }
+
+    Future<void> start(WidgetTester tester) async {
+      session.updateDevices({headset});
+      await tester.pump();
+      await player.playSong(songs.first, queue: songs);
+      await tester.pump();
+      expect(player.isPlaying, isTrue);
+    }
+
+    Future<void> completeTrack(WidgetTester tester) async {
+      audio.processingState = ProcessingState.completed;
+      audio.emit();
+      await tester.pump();
+      // Windows waits 100 ms before touching the next audio source.
+      await tester.pump(const Duration(milliseconds: 150));
+    }
+
+    test(
+      'cache round trip preserves the track source independently of its ID',
+      () {
+        for (final source in SongSource.values) {
+          final song = Song(
+            id: '123',
+            hash: 'opaque',
+            title: 'Track',
+            artist: 'Artist',
+            source: source,
+          );
+          expect(Song.fromCache(song.toCache()).source, source);
+        }
+      },
+    );
+
+    scenario('old mixed queue restores local and NetEase tracks on startup', (
+      tester,
+    ) async {
+      const path = '/storage/emulated/0/Music/example.wav';
+      final queue = [
+        {'id': path, 'hash': path},
+        {'id': '123', 'hash': 'ne_123'},
+        {'id': '124', 'hash': 'ne_123'},
+        {'id': '125', 'hash': 'ne_125', 'isCloudDrive': true},
+        {'id': '126', 'hash': 'ordinary', 'source': 'unknown'},
+        {'id': r'D:\Music\local.wav', 'hash': r'D:\Music\local.wav'},
+      ];
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('playback.current_song', jsonEncode(queue.first));
+      await prefs.setString('playback.queue', jsonEncode(queue));
+      await player.restoreQueueState();
+      expect(player.currentSong?.source, SongSource.local);
+      expect(player.queue.map((song) => song.source), [
+        SongSource.local,
+        SongSource.netease,
+        SongSource.kugou,
+        SongSource.kugou,
+        SongSource.kugou,
+        SongSource.local,
+      ]);
+      await player.prepareRestoredSong(autoPlay: true);
+      await tester.pump();
+      expect(audio.playing, isTrue);
+      expect(handler.mediaItem.value?.id, path);
+    });
+
+    for (final mode in ['stable', 'disappeared', 'stale snapshot', 'manual']) {
+      scenario('device reconnect: $mode', (tester) async {
+        await start(tester);
+        await player.setAutoPlayOnDeviceConnected(true);
+        if (mode == 'manual') await handler.pause();
+        session.noisy.add(null);
+        session.updateDevices({});
+        await tester.pump();
+        expect(player.isPlaying, isFalse);
+        expect(player.routingGuard.disconnectHold, isTrue);
+        session.updateDevices({headset});
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 30));
+        if (mode == 'disappeared') session.updateDevices({});
+        if (mode == 'stale snapshot') session.current = {};
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        final stable = mode == 'stable';
+        expect(audio.playing, stable);
+        expect(player.routingGuard.disconnectHold, !stable);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getBool('player.disconnect_hold') ?? false, !stable);
+      });
+    }
+
+    scenario('last output disappears without a second noisy event', (
+      tester,
+    ) async {
+      await start(tester);
+      session.updateDevices({});
+      await tester.pump();
+      expect(audio.playing, isFalse);
+      expect(player.routingGuard.disconnectHold, isTrue);
+    });
+
+    scenario('manual pause wins during device recheck', (tester) async {
+      await start(tester);
+      await player.setAutoPlayOnDeviceConnected(true);
+      session.noisy.add(null);
+      session.updateDevices({});
+      await tester.pump();
+      session.deviceQuery = Completer<Set<AudioDevice>>();
+      session.updateDevices({headset});
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 510));
+      await handler.pause();
+      session.deviceQuery!.complete({headset});
+      await tester.pump();
+      expect(audio.playing, isFalse);
+      expect(player.routingGuard.pauseReason, PlaybackPauseReason.manual);
+      expect(player.routingGuard.disconnectHold, isTrue);
+    });
+
+    for (final mode in ['normal', 'manual', 'unplug', 'call', 'single loop']) {
+      scenario('completed event after $mode', (tester) async {
+        await start(tester);
+        if (mode == 'single loop') {
+          player.playbackMode = PlaybackMode.singleLoop;
+        }
+        if (mode == 'manual' || mode == 'single loop') await handler.pause();
+        if (mode == 'unplug') session.noisy.add(null);
+        if (mode == 'call') session.focus(true, AudioInterruptionType.pause);
+        await tester.pump();
+        expect(player.isPlaying, mode == 'normal');
+        await completeTrack(tester);
+        expect(audio.playing, mode == 'normal');
+        expect(player.currentSong, mode == 'normal' ? songs.last : songs.first);
+        if (mode == 'unplug') {
+          expect(player.routingGuard.disconnectHold, isTrue);
+        }
+        if (mode == 'call') expect(player.routingGuard.inInterruption, isTrue);
+      });
+    }
+
+    for (final ongoing in [true, false]) {
+      scenario('startup during active interruption: $ongoing', (tester) async {
+        await player.setAutoPlayOnStartupEnabled(true);
+        session.focus(true, AudioInterruptionType.pause);
+        await tester.pump();
+        if (!ongoing) session.focus(false, AudioInterruptionType.pause);
+        await tester.pump();
+        await player.playStartupRecommendation(songs);
+        expect(audio.playing, !ongoing);
+        expect(player.routingGuard.inInterruption, ongoing);
+      });
+    }
+
+    for (final loading in [true, false]) {
+      scenario('navigation duck while loading: $loading', (tester) async {
+        await player.setAudioInterruptionEnabled(false);
+        final gate = Completer<PlayUrl>();
+        api.urlCompleters['hash_1'] = gate;
+        final change = player.playSong(songs.first);
+        const url = PlayUrl(url: '/tmp/track1.mp3', hash: 'hash_1');
+        if (!loading) {
+          gate.complete(url);
+          await change;
+        }
+        session.focus(true, AudioInterruptionType.duck);
+        await tester.pump();
+        if (!loading) expect(audio.volume, closeTo(.2, .001));
+        session.focus(false, AudioInterruptionType.duck);
+        await tester.pump();
+        if (loading) {
+          gate.complete(url);
+          await change;
+        }
+        expect(audio.playing, isTrue);
+        expect(audio.volume, closeTo(.8, .001));
+        expect(player.routingGuard.inInterruption, isFalse);
+      });
+    }
+
+    scenario('a pending song starts ducked until navigation ends', (
+      tester,
+    ) async {
+      final gate = Completer<PlayUrl>();
+      api.urlCompleters['hash_1'] = gate;
+      final load = player.playSong(songs.first);
+      session.focus(true, AudioInterruptionType.duck);
+      await tester.pump();
+      gate.complete(const PlayUrl(url: '/tmp/track1.mp3', hash: 'hash_1'));
+      await load;
+      expect(audio.playing, isTrue);
+      expect(audio.volume, closeTo(.2, .001));
+      session.focus(false, AudioInterruptionType.duck);
+      await tester.pump();
+      expect(audio.volume, closeTo(.8, .001));
+    });
+
+    scenario('duck end cannot clear a call', (tester) async {
+      await start(tester);
+      session.focus(true, AudioInterruptionType.pause);
+      session.focus(true, AudioInterruptionType.duck);
+      session.focus(false, AudioInterruptionType.duck);
+      await tester.pump();
+      expect(player.routingGuard.inInterruption, isTrue);
+      expect(audio.playing, isFalse);
+    });
+
+    for (final interrupted in [false, true]) {
+      scenario('FM fills queue after external return: $interrupted', (
+        tester,
+      ) async {
+        expect(
+          await player.startPersonalFm(initialSongs: [songs.first]),
+          isTrue,
+        );
+        await tester.pump();
+        if (interrupted) {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            (call) async => call.method == 'consumeReturn',
+          );
+          player.setAppForeground(false);
+          session.focus(true, AudioInterruptionType.unknown);
+          await tester.pump();
+          expect(audio.playing, isFalse);
+          player.setAppForeground(true);
+          await tester.pump();
+          expect(audio.playing, isTrue);
+        }
+        api.fm.complete([songs.last]);
+        await completeTrack(tester);
+        expect(player.currentSong, songs.last);
+        expect(player.routingGuard.inInterruption, isFalse);
+      });
+    }
+
+    scenario('blocked return keeps the interruption active', (tester) async {
+      await start(tester);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async => false,
+      );
+      player.setAppForeground(false);
+      session.focus(true, AudioInterruptionType.unknown);
+      await tester.pump();
+      player.setAppForeground(true);
+      await tester.pump();
+      expect(audio.playing, isFalse);
+      expect(player.routingGuard.inInterruption, isTrue);
+    });
+
+    scenario('lock screen pause then play waits for the new track', (
+      tester,
+    ) async {
+      await start(tester);
+      final gate = Completer<PlayUrl>();
+      api.urlCompleters['hash_2'] = gate;
+      final next = player.next();
+      await handler.pause();
+      await handler.play();
+      expect(audio.playing, isFalse);
+      gate.complete(const PlayUrl(url: '/tmp/track2.mp3', hash: 'hash_2'));
+      await next;
+      expect(audio.playing, isTrue);
+      expect(handler.mediaItem.value?.title, songs.last.title);
+    });
+
+    scenario('media play retries only the failed song', (tester) async {
+      await start(tester);
+      api.urlCompleters['hash_2'] = Completer<PlayUrl>()
+        ..complete(const PlayUrl(url: '', hash: 'hash_2'));
+      await player.next();
+      expect(audio.playing, isFalse);
+      expect(player.errorMessage, isNotNull);
+      expect(handler.mediaItem.value?.title, songs.last.title);
+      expect(handler.sourceReady, isFalse);
+      await handler.play();
+      expect(audio.plays, 1);
+      expect(audio.playing, isFalse);
+      api.urlCompleters.clear();
+      await handler.play();
+      expect(audio.loads, 2);
+      expect(audio.playing, isTrue);
+      expect(handler.mediaItem.value?.title, songs.last.title);
+      expect(player.currentSong, songs.last);
+    });
+  });
+}
+
+class _TestSession extends Fake implements AudioSession {
+  final interruptions = StreamController<AudioInterruptionEvent>.broadcast();
+  final noisy = StreamController<void>.broadcast();
+  final devices = StreamController<Set<AudioDevice>>.broadcast();
+  Set<AudioDevice> current = {};
+  Completer<Set<AudioDevice>>? deviceQuery;
+
+  @override
+  Future<void> configure(AudioSessionConfiguration configuration) async {}
+
+  @override
+  Future<Set<AudioDevice>> getDevices({
+    bool includeInputs = true,
+    bool includeOutputs = true,
+  }) async => deviceQuery == null ? current : await deviceQuery!.future;
+
+  @override
+  Stream<Set<AudioDevice>> get devicesStream => devices.stream;
+  @override
+  Stream<AudioInterruptionEvent> get interruptionEventStream =>
+      interruptions.stream;
+  @override
+  Stream<void> get becomingNoisyEventStream => noisy.stream;
+
+  void focus(bool begin, AudioInterruptionType type) =>
+      interruptions.add(AudioInterruptionEvent(begin, type));
+
+  void updateDevices(Set<AudioDevice> snapshot) {
+    current = snapshot;
+    devices.add(snapshot);
+  }
+
+  Future<void> close() async {
+    await interruptions.close();
+    await devices.close();
+    await noisy.close();
+  }
+}
+
+class _EventPlayer extends _ControlledAudioPlayer {
+  @override
+  void emit({bool? reportedPlaying}) {
+    super.emit(reportedPlaying: reportedPlaying);
+    _playerStateController.add(PlayerState(playing, processingState));
+    _processingStateController.add(processingState);
   }
 }
 

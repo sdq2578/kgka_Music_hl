@@ -26,6 +26,12 @@ class PlaybackRoutingGuard {
   bool disconnectHold = false;
   bool inInterruption = false;
 
+  /// 只有正常播放才允许自动切歌。设备重连和打断恢复各自验证恢复条件。
+  bool get canContinuePlayback =>
+      !inInterruption &&
+      !disconnectHold &&
+      pauseReason == PlaybackPauseReason.none;
+
   /// 判断设备是否为可用于音乐自动续播的外部媒体输出设备。
   ///
   /// 明确排除仅支持输入的设备（`!device.isOutput`）、[AudioDeviceType.bluetoothSco]
@@ -55,8 +61,6 @@ class PlaybackRoutingGuard {
   /// 用户显式暂停（含界面暂停、锁屏暂停），拥有最高优先级。
   void markManualPause() {
     pauseReason = PlaybackPauseReason.manual;
-    disconnectHold = false;
-    inInterruption = false;
   }
 
   /// 蓝牙或有线输出断开（becomingNoisy）。
@@ -71,12 +75,17 @@ class PlaybackRoutingGuard {
     disconnectHold = true;
   }
 
+  void markDeviceResumed() {
+    disconnectHold = false;
+    if (pauseReason == PlaybackPauseReason.deviceDisconnected) {
+      pauseReason = PlaybackPauseReason.none;
+    }
+  }
+
   /// 系统音频打断开始/结束。
   void markInterruption({required bool active}) {
     inInterruption = active;
-    if (active &&
-        pauseReason != PlaybackPauseReason.manual &&
-        pauseReason != PlaybackPauseReason.deviceDisconnected) {
+    if (active && pauseReason == PlaybackPauseReason.none) {
       pauseReason = PlaybackPauseReason.interruption;
     } else if (!active && pauseReason == PlaybackPauseReason.interruption) {
       pauseReason = PlaybackPauseReason.none;
@@ -85,7 +94,6 @@ class PlaybackRoutingGuard {
 
   void markCompleted() {
     pauseReason = PlaybackPauseReason.completed;
-    inInterruption = false;
   }
 
   /// 判断外部媒体设备连接时是否允许自动播放。
@@ -97,18 +105,14 @@ class PlaybackRoutingGuard {
   }) {
     if (!autoPlaySettingEnabled || !hasCurrentSong || isPlaying) return false;
     if (inInterruption) return false;
-    if (pauseReason == PlaybackPauseReason.manual) return false;
+    if (pauseReason == PlaybackPauseReason.manual ||
+        pauseReason == PlaybackPauseReason.completed) {
+      return false;
+    }
     return addedDevices.any(isMediaOutputDevice);
   }
 
   /// 判断 App 启动恢复队列时是否允许自动外放。
-  bool canAutoPlayOnStartup({required bool autoPlaySettingEnabled}) {
-    if (!autoPlaySettingEnabled) return false;
-    if (disconnectHold) return false;
-    if (pauseReason == PlaybackPauseReason.manual ||
-        pauseReason == PlaybackPauseReason.deviceDisconnected) {
-      return false;
-    }
-    return true;
-  }
+  bool canAutoPlayOnStartup({required bool autoPlaySettingEnabled}) =>
+      autoPlaySettingEnabled && canContinuePlayback;
 }

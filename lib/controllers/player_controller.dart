@@ -81,13 +81,14 @@ class PlayerController extends ChangeNotifier {
   /// 本地音乐控制器（由 main.dart 在创建后注入，用于读取内嵌歌词等）。
   LocalMusicController? localMusic;
 
-  PlayerController(this._api, this._audioHandler) {
+  PlayerController(this._api, this._audioHandler, {AudioSession? audioSession})
+    : _audioSession = audioSession {
     unawaited(_restoreSettings());
     unawaited(_superLyric.registerPublisher());
     _audioHandler.attachTransportControls(
       onNext: next,
       onPrevious: previous,
-      onManualPlay: _markUserPlayback,
+      onManualPlay: _playFromControls,
       onManualPause: _markManualPause,
     );
     _desktopLyrics.setVisibilityChangedHandler(_handleDesktopLyricsVisibility);
@@ -145,11 +146,13 @@ class PlayerController extends ChangeNotifier {
       unawaited(_applyBassBoost());
       unawaited(_applyVolumeNormalization());
     });
-    unawaited(_setupAudioSessionListeners());
+    _sessionReady = _setupAudioSessionListeners();
   }
 
   final MusicApi _api;
   final MusicAudioHandler _audioHandler;
+  final AudioSession? _audioSession;
+  late final Future<void> _sessionReady;
 
   /// 持久化设置恢复完成信号。
   ///
@@ -178,7 +181,7 @@ class PlayerController extends ChangeNotifier {
   StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
   StreamSubscription<void>? _becomingNoisySub;
   StreamSubscription<Set<AudioDevice>>? _devicesSub;
-  Set<AudioDevice>? _previousDevices;
+  Set<AudioDevice> _mediaOutputs = const {};
   final Stopwatch _positionClock = Stopwatch();
   // 平滑位置的上一次取值：用于过滤位置流的小幅倒退（音频缓冲/时钟抖动），
   // 避免歌词高亮和卡拉OK进度出现回跳。seek/换歌的大跨度回退会重建基线。
@@ -407,15 +410,16 @@ class PlayerController extends ChangeNotifier {
   }
 
   void _markUserPlayback() {
+    _cancelDeviceResume();
+    _pausedRequestSerial = -1;
     routingGuard.markUserPlayback();
     unawaited(_persistDisconnectHold(false));
   }
 
   void _markManualPause() {
-    _autoResumeTimer?.cancel();
+    _cancelDeviceResume();
     _pausedRequestSerial = _playbackRequestSerial;
     routingGuard.markManualPause();
-    unawaited(_persistDisconnectHold(false));
   }
 
   Future<void> _persistDisconnectHold(bool value) async {
@@ -429,16 +433,33 @@ class PlayerController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  // 冷启动时可能尚未获得音频焦点，收不到之前已经开始的通话打断事件。
+  Future<bool> _normalAudioMode() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await AndroidAudioManager().getMode() ==
+          AndroidAudioHardwareMode.normal;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> playStartupRecommendation(List<Song> songs) async {
     if (songs.isEmpty) return;
-    await settingsRestored;
+    final serial = _playbackRequestSerial;
+    await _sessionReady;
+    if (!await _normalAudioMode() ||
+        _audioEffectsDisposed ||
+        serial != _playbackRequestSerial) {
+      return;
+    }
     if (!routingGuard.canAutoPlayOnStartup(
       autoPlaySettingEnabled: autoPlayOnStartupEnabled,
     )) {
       return;
     }
     if (isPlaying || isPreparing) return;
-    await playSong(songs.first, queue: songs);
+    await _playSong(songs.first, queue: songs, startup: true);
   }
 
   Future<void> playSong(
@@ -446,9 +467,24 @@ class PlayerController extends ChangeNotifier {
     List<Song>? queue,
     bool preservePersonalFmSession = false,
   }) async {
+    _markUserPlayback();
+    await _playSong(
+      song,
+      queue: queue,
+      preservePersonalFmSession: preservePersonalFmSession,
+    );
+  }
+
+  // 自动切歌、首页推荐和 FM 也走这里，不得覆盖手动暂停、断连或打断状态。
+  Future<void> _playSong(
+    Song song, {
+    List<Song>? queue,
+    bool preservePersonalFmSession = false,
+    bool startup = false,
+  }) async {
+    if (_audioEffectsDisposed || !routingGuard.canContinuePlayback) return;
     final requestSerial = ++_playbackRequestSerial;
     _pausedRequestSerial = -1;
-    _markUserPlayback();
     _audioHandler.cancelInterruptionResume();
     if (!preservePersonalFmSession) {
       _isPersonalFmActive = false;
@@ -516,12 +552,11 @@ class PlayerController extends ChangeNotifier {
       isPreparing = false;
       notifyListeners();
       unawaited(loadLyrics(song));
-      if (_pausedRequestSerial != requestSerial &&
-          !routingGuard.inInterruption &&
-          routingGuard.pauseReason != PlaybackPauseReason.manual &&
-          !routingGuard.disconnectHold) {
-        await _audioHandler.play();
+      // 解析播放地址期间可能刚开始通话，此时播放器还未申请过焦点。
+      if (startup && (!await _normalAudioMode() || !autoPlayOnStartupEnabled)) {
+        return;
       }
+      await _playPrepared(requestSerial);
       if (requestSerial != _playbackRequestSerial) return;
       // 记录播放历史与本地播放统计（后台执行，不阻塞播放）
       unawaited(_historyService.record(song));
@@ -533,15 +568,7 @@ class PlayerController extends ChangeNotifier {
         );
       }
     } catch (error) {
-      if (requestSerial != _playbackRequestSerial) return;
-      await _audioHandler.stop();
-      errorMessage = song.source == SongSource.local
-          ? localPlaybackError(error)
-          : error.toString();
-      duration = Duration.zero;
-      _setPositionBase(Duration.zero, playing: false);
-      isPreparing = false;
-      notifyListeners();
+      await _handleSourceFailure(requestSerial, song, error);
     } finally {
       if (requestSerial == _playbackRequestSerial) {
         _isChangingSource = false;
@@ -551,6 +578,25 @@ class PlayerController extends ChangeNotifier {
         }
       }
     }
+  }
+
+  Future<void> _handleSourceFailure(int serial, Song song, Object error) async {
+    bool isCurrent() =>
+        serial == _playbackRequestSerial && !_audioEffectsDisposed;
+    if (!isCurrent()) return;
+    await _audioHandler.invalidateSource();
+    if (!isCurrent()) return;
+    await _audioHandler.setSongQueue(
+      queueSongs: queue,
+      queueIndex: currentIndex,
+      currentSong: song,
+    );
+    if (!isCurrent()) return;
+    errorMessage = song.source == SongSource.local
+        ? localPlaybackError(error)
+        : error.toString();
+    duration = Duration.zero;
+    _setPositionBase(Duration.zero, playing: false);
   }
 
   /// 启动固定为“红心 Radio + 根据口味”的私人 FM 会话。
@@ -571,9 +617,7 @@ class PlayerController extends ChangeNotifier {
       if (requestSerial != _personalFmRequestSerial) {
         return false;
       }
-      if (routingGuard.pauseReason == PlaybackPauseReason.manual ||
-          routingGuard.pauseReason == PlaybackPauseReason.deviceDisconnected ||
-          routingGuard.inInterruption) {
+      if (!routingGuard.canContinuePlayback) {
         return false;
       }
       if (songs.isEmpty) {
@@ -582,7 +626,7 @@ class PlayerController extends ChangeNotifier {
       }
 
       _isPersonalFmActive = true;
-      await playSong(
+      await _playSong(
         songs.first,
         queue: songs,
         preservePersonalFmSession: true,
@@ -802,6 +846,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> setAutoPlayOnDeviceConnected(bool enabled) async {
     if (autoPlayOnDeviceConnected == enabled) return;
     autoPlayOnDeviceConnected = enabled;
+    if (!enabled) _cancelDeviceResume();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_autoPlayOnDeviceConnectedSettingKey, enabled);
     notifyListeners();
@@ -1030,9 +1075,7 @@ class PlayerController extends ChangeNotifier {
               .toList(),
           ttl: const Duration(days: 30),
         );
-        if (cached != null &&
-            !listEquals(lyrics, cached.data) &&
-            isCurrent()) {
+        if (cached != null && !listEquals(lyrics, cached.data) && isCurrent()) {
           lyrics = cached.data;
           notifyListeners();
           _syncDesktopLyrics();
@@ -1067,29 +1110,48 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  Future<void> _playPrepared(int requestSerial) => _audioHandler.playPrepared(
+    stillAllowed: () =>
+        !_audioEffectsDisposed &&
+        requestSerial == _playbackRequestSerial &&
+        _pausedRequestSerial != requestSerial &&
+        routingGuard.canContinuePlayback,
+  );
+
+  Future<void> _playFromControls() async {
+    final song = currentSong;
+    if (song == null || _audioEffectsDisposed) return;
+    if (isPreparing) {
+      // 等当前加载结束，不要重新启动上一首。
+      _markUserPlayback();
+      notifyListeners();
+      return;
+    }
+    if (errorMessage != null || !_audioHandler.sourceReady) {
+      await playSong(song, preservePersonalFmSession: _isPersonalFmActive);
+      return;
+    }
+    _markUserPlayback();
+    _completedSongHash = null;
+    await _playPrepared(_playbackRequestSerial);
+  }
+
   Future<void> togglePlay() async {
     if (isPreparing) {
       if (_pausedRequestSerial != _playbackRequestSerial) {
         _pausedRequestSerial = _playbackRequestSerial;
         await _audioHandler.pause();
       } else {
-        _pausedRequestSerial = -1;
+        await _playFromControls();
+        return;
       }
       notifyListeners();
       return;
     }
-    final song = currentSong;
-    if (errorMessage != null && song != null) {
-      await playSong(song, preservePersonalFmSession: _isPersonalFmActive);
-      return;
-    }
-    if (audioPlayer.playing) {
+    if (audioPlayer.playing && errorMessage == null) {
       await _audioHandler.pause();
     } else {
-      if (audioPlayer.processingState == ProcessingState.completed) {
-        await _audioHandler.seek(Duration.zero);
-      }
-      await _audioHandler.play();
+      await _playFromControls();
     }
   }
 
@@ -1204,7 +1266,14 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _handleCompleted() async {
-    if (_isHandlingCompletion || currentSong == null) return;
+    if (_isHandlingCompletion ||
+        currentSong == null ||
+        isPreparing ||
+        !_audioHandler.sourceReady ||
+        !routingGuard.canContinuePlayback) {
+      return;
+    }
+    final requestSerial = _playbackRequestSerial;
     if (_completedSongHash == currentSong!.hash) return;
     _isHandlingCompletion = true;
     _completionFallbackTimer?.cancel();
@@ -1228,7 +1297,12 @@ class PlayerController extends ChangeNotifier {
       if (Platform.isWindows) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
         // 延迟后重新检查状态，避免在延迟期间用户手动切歌
-        if (_completedSongHash != currentSong?.hash) return;
+        if (_audioEffectsDisposed ||
+            requestSerial != _playbackRequestSerial ||
+            _completedSongHash != currentSong?.hash ||
+            !routingGuard.canContinuePlayback) {
+          return;
+        }
       }
 
       if (_isPersonalFmActive && _isAtQueueEnd) {
@@ -1239,7 +1313,7 @@ class PlayerController extends ChangeNotifier {
       if (!_isPersonalFmActive && playbackMode == PlaybackMode.singleLoop) {
         _completedSongHash = null;
         await _audioHandler.seek(Duration.zero);
-        await _audioHandler.play();
+        await _playPrepared(requestSerial);
         return;
       }
 
@@ -1248,7 +1322,7 @@ class PlayerController extends ChangeNotifier {
         await _audioHandler.seek(Duration.zero);
         return;
       }
-      await playSong(
+      await _playSong(
         nextSong,
         queue: queue,
         preservePersonalFmSession: _isPersonalFmActive,
@@ -1341,13 +1415,7 @@ class PlayerController extends ChangeNotifier {
         await _audioHandler.seek(_clampPosition(targetPosition));
       }
       if (requestSerial != _playbackRequestSerial) return;
-      if (resumePlayback &&
-          _pausedRequestSerial != requestSerial &&
-          !routingGuard.inInterruption &&
-          routingGuard.pauseReason != PlaybackPauseReason.manual &&
-          !routingGuard.disconnectHold) {
-        await _audioHandler.play();
-      }
+      if (resumePlayback) await _playPrepared(requestSerial);
       // 切音质后后台缓存
       if (networkUrl != null) {
         unawaited(
@@ -1366,22 +1434,90 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  void _cancelDeviceResume() {
+    _autoResumeTimer?.cancel();
+    _autoResumeTimer = null;
+  }
+
+  void _handleDisconnect() {
+    _cancelDeviceResume();
+    _pausedRequestSerial = _playbackRequestSerial;
+    routingGuard.markDeviceDisconnected();
+    unawaited(_persistDisconnectHold(true));
+    unawaited(_audioHandler.pause(manual: false));
+  }
+
+  void _handleDevices(AudioSession session, Set<AudioDevice> devices) {
+    final previous = _mediaOutputs;
+    _mediaOutputs = devices
+        .where(PlaybackRoutingGuard.isMediaOutputDevice)
+        .toSet();
+    if (previous.isNotEmpty && _mediaOutputs.isEmpty) {
+      // 有些系统在已暂停时只更新设备列表，不会再发送 becomingNoisy。
+      _cancelDeviceResume();
+      if (!routingGuard.disconnectHold &&
+          (audioPlayer.playing || isPreparing || routingGuard.inInterruption)) {
+        _handleDisconnect();
+      }
+      return;
+    }
+    final added = _mediaOutputs.difference(previous);
+    bool canResume() => routingGuard.canAutoPlayOnDeviceConnected(
+      autoPlaySettingEnabled: autoPlayOnDeviceConnected,
+      hasCurrentSong: currentSong != null,
+      isPlaying: audioPlayer.playing,
+      addedDevices: added.intersection(_mediaOutputs),
+    );
+    if (!canResume()) return;
+
+    _cancelDeviceResume();
+    final serial = _playbackRequestSerial;
+    late final Timer timer;
+    bool stillAllowed() =>
+        _autoResumeTimer == timer &&
+        serial == _playbackRequestSerial &&
+        !isPreparing &&
+        _audioHandler.sourceReady &&
+        canResume();
+    timer = Timer(const Duration(milliseconds: 500), () async {
+      try {
+        if (!stillAllowed() || !await _normalAudioMode()) return;
+        final live = await session.getDevices(includeInputs: false);
+        // 设备列表事件与实际输出可能先后到达，只接受两者都确认的新设备。
+        added.retainAll(live.where(PlaybackRoutingGuard.isMediaOutputDevice));
+        if (!stillAllowed()) return;
+        await _audioHandler.playPrepared(
+          stillAllowed: stillAllowed,
+          onStarted: () {
+            routingGuard.markDeviceResumed();
+            _pausedRequestSerial = -1;
+            unawaited(_persistDisconnectHold(false));
+          },
+        );
+      } catch (error) {
+        debugPrint('[KA Music] Device resume skipped: $error');
+      } finally {
+        if (_autoResumeTimer == timer) _autoResumeTimer = null;
+      }
+    });
+    _autoResumeTimer = timer;
+  }
+
   Future<void> _setupAudioSessionListeners() async {
     try {
       await settingsRestored;
       if (_audioEffectsDisposed) return;
-      final session = await AudioSession.instance;
+      final session = _audioSession ?? await AudioSession.instance;
       await session.configure(_audioSessionConfiguration);
       if (_audioEffectsDisposed) return;
       _interruptionSub = session.interruptionEventStream.listen((event) {
-        _autoResumeTimer?.cancel();
-        if (event.begin) {
-          routingGuard.markInterruption(active: true);
-          if (event.type != AudioInterruptionType.duck) {
+        // 导航降音仅改变音量，不占用或解除通话的暂停状态。
+        if (event.type != AudioInterruptionType.duck) {
+          _cancelDeviceResume();
+          routingGuard.markInterruption(active: event.begin);
+          if (event.begin && isPreparing) {
             _pausedRequestSerial = _playbackRequestSerial;
           }
-        } else if (event.type != AudioInterruptionType.duck) {
-          routingGuard.markInterruption(active: false);
         }
         unawaited(
           _audioHandler.handleInterruption(
@@ -1393,40 +1529,16 @@ class PlayerController extends ChangeNotifier {
           ),
         );
       });
-      _becomingNoisySub = session.becomingNoisyEventStream.listen((_) {
-        _autoResumeTimer?.cancel();
-        _pausedRequestSerial = _playbackRequestSerial;
-        routingGuard.markDeviceDisconnected();
-        unawaited(_persistDisconnectHold(true));
-        unawaited(_audioHandler.pause(manual: false));
-      });
-      _previousDevices = await session.getDevices();
+      _becomingNoisySub = session.becomingNoisyEventStream.listen(
+        (_) => _handleDisconnect(),
+      );
+      _mediaOutputs = (await session.getDevices())
+          .where(PlaybackRoutingGuard.isMediaOutputDevice)
+          .toSet();
       if (_audioEffectsDisposed) return;
-      _devicesSub = session.devicesStream.listen((devices) {
-        if (_previousDevices != null) {
-          final addedDevices = devices.difference(_previousDevices!);
-          if (routingGuard.canAutoPlayOnDeviceConnected(
-            autoPlaySettingEnabled: autoPlayOnDeviceConnected,
-            hasCurrentSong: currentSong != null,
-            isPlaying: isPlaying,
-            addedDevices: addedDevices,
-          )) {
-            _autoResumeTimer?.cancel();
-            _autoResumeTimer = Timer(const Duration(milliseconds: 500), () {
-              if (!isPlaying &&
-                  !isPreparing &&
-                  currentSong != null &&
-                  autoPlayOnDeviceConnected &&
-                  !routingGuard.inInterruption &&
-                  routingGuard.pauseReason != PlaybackPauseReason.manual) {
-                _markUserPlayback();
-                unawaited(_audioHandler.play());
-              }
-            });
-          }
-        }
-        _previousDevices = devices;
-      });
+      _devicesSub = session.devicesStream.listen(
+        (devices) => _handleDevices(session, devices),
+      );
     } catch (_) {
       // AudioSession not available on this platform
     }
@@ -1459,7 +1571,7 @@ class PlayerController extends ChangeNotifier {
   /// 重新配置 AudioSession 以应用最新的打断策略。
   Future<void> _reconfigureAudioSession() async {
     try {
-      final session = await AudioSession.instance;
+      final session = _audioSession ?? await AudioSession.instance;
       await session.configure(_audioSessionConfiguration);
     } catch (_) {
       // AudioSession not available on this platform
@@ -1791,6 +1903,7 @@ class PlayerController extends ChangeNotifier {
               routingGuard.pauseReason != PlaybackPauseReason.manual &&
               !routingGuard.disconnectHold,
           canResume: PlaybackAppReturn.consume,
+          onResumed: () => routingGuard.markInterruption(active: false),
         ),
       );
     }
@@ -2241,12 +2354,10 @@ class PlayerController extends ChangeNotifier {
       }
 
       queue = [...queue, ...additions];
-      if (routingGuard.pauseReason == PlaybackPauseReason.manual ||
-          routingGuard.pauseReason == PlaybackPauseReason.deviceDisconnected ||
-          routingGuard.inInterruption) {
+      if (!routingGuard.canContinuePlayback) {
         return;
       }
-      await playSong(
+      await _playSong(
         additions.first,
         queue: queue,
         preservePersonalFmSession: true,
@@ -2287,10 +2398,12 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _audioEffectsDisposed = true;
+    _playbackRequestSerial++;
+    _personalFmRequestSerial++;
     _pauseListeningTimeTracker();
     _stopPositionSaving();
     _queueSaveTimer?.cancel();
-    _autoResumeTimer?.cancel();
+    _cancelDeviceResume();
     _sleepTimer?.cancel();
     _positionSub.cancel();
     _durationSub.cancel();
@@ -2516,7 +2629,7 @@ class PlayerController extends ChangeNotifier {
       } else {
         final playUrl = await _resolvePlayUrl(song);
         if (requestSerial != _playbackRequestSerial) return;
-        if (playUrl.url.isEmpty) return;
+        if (playUrl.url.isEmpty) throw Exception('这首歌暂时没有可播放地址');
         url = playUrl.url;
       }
       if (requestSerial != _playbackRequestSerial) return;
@@ -2538,23 +2651,17 @@ class PlayerController extends ChangeNotifier {
       unawaited(loadLyrics(song));
       _startPositionSaving();
       if (autoPlay &&
+          await _normalAudioMode() &&
+          requestSerial == _playbackRequestSerial &&
           _pausedRequestSerial != requestSerial &&
-          !routingGuard.inInterruption &&
           routingGuard.canAutoPlayOnStartup(autoPlaySettingEnabled: autoPlay)) {
-        _markUserPlayback();
-        await _audioHandler.play();
+        await _playPrepared(requestSerial);
         // 记录播放历史与本地播放统计（后台执行，不阻塞播放）
         unawaited(_historyService.record(song));
         unawaited(_statsService.recordPlay(song));
       }
     } catch (e) {
-      if (requestSerial != _playbackRequestSerial) return;
-      errorMessage = song.source == SongSource.local
-          ? localPlaybackError(e)
-          : e.toString();
-      duration = Duration.zero;
-      _setPositionBase(Duration.zero, playing: false);
-      debugPrint('[KA Music] Failed to prepare restored song: $e');
+      await _handleSourceFailure(requestSerial, song, e);
     } finally {
       if (requestSerial == _playbackRequestSerial) {
         isPreparing = false;
