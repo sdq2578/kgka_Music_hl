@@ -22,6 +22,7 @@ import '../services/local_lyrics_service.dart';
 import '../services/local_audio_support.dart';
 import '../services/music_audio_handler.dart';
 import '../services/playback_app_return.dart';
+import '../services/playback_routing_guard.dart';
 import '../services/bluetooth_lyrics_service.dart';
 import '../services/playback_history_service.dart';
 import '../services/playback_stats_service.dart';
@@ -53,6 +54,7 @@ class PlayerController extends ChangeNotifier {
       'settings.resume_last_playlist_on_startup';
   static const _autoPlayOnDeviceConnectedSettingKey =
       'settings.auto_play_on_device_connected';
+  static const _disconnectHoldKey = 'player.disconnect_hold';
   static const _volumeNormalizationEnabledSettingKey =
       'settings.volume_normalization_enabled';
   static const _bluetoothLyricsEnabledSettingKey =
@@ -82,7 +84,12 @@ class PlayerController extends ChangeNotifier {
   PlayerController(this._api, this._audioHandler) {
     unawaited(_restoreSettings());
     unawaited(_superLyric.registerPublisher());
-    _audioHandler.attachTransportControls(onNext: next, onPrevious: previous);
+    _audioHandler.attachTransportControls(
+      onNext: next,
+      onPrevious: previous,
+      onManualPlay: _markUserPlayback,
+      onManualPause: _markManualPause,
+    );
     _desktopLyrics.setVisibilityChangedHandler(_handleDesktopLyricsVisibility);
     _positionSub = audioPlayer.positionStream.listen((value) {
       if (!_isSeeking) {
@@ -259,6 +266,7 @@ class PlayerController extends ChangeNotifier {
   bool bluetoothLyricsEnabled = false;
   bool desktopLyricsEnabled = false;
   DesktopLyricsSettings desktopLyricsSettings = const DesktopLyricsSettings();
+  final PlaybackRoutingGuard routingGuard = PlaybackRoutingGuard();
   Timer? _autoResumeTimer;
   Duration? sleepTimerRemaining;
   Timer? _sleepTimer;
@@ -398,6 +406,29 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _markUserPlayback() {
+    routingGuard.markUserPlayback();
+    unawaited(_persistDisconnectHold(false));
+  }
+
+  void _markManualPause() {
+    _autoResumeTimer?.cancel();
+    _pausedRequestSerial = _playbackRequestSerial;
+    routingGuard.markManualPause();
+    unawaited(_persistDisconnectHold(false));
+  }
+
+  Future<void> _persistDisconnectHold(bool value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (value) {
+        await prefs.setBool(_disconnectHoldKey, true);
+      } else {
+        await prefs.remove(_disconnectHoldKey);
+      }
+    } catch (_) {}
+  }
+
   Future<void> playSong(
     Song song, {
     List<Song>? queue,
@@ -405,6 +436,7 @@ class PlayerController extends ChangeNotifier {
   }) async {
     final requestSerial = ++_playbackRequestSerial;
     _pausedRequestSerial = -1;
+    _markUserPlayback();
     _audioHandler.cancelInterruptionResume();
     if (!preservePersonalFmSession) {
       _isPersonalFmActive = false;
@@ -1160,8 +1192,9 @@ class PlayerController extends ChangeNotifier {
         _sleepFinishCurrentSong = false;
         _sleepFinishCurrentSongOption = false;
         sleepTimerRemaining = null;
+        routingGuard.markCompleted();
         notifyListeners();
-        unawaited(_audioHandler.pause());
+        unawaited(_audioHandler.pause(manual: false));
         return;
       }
 
@@ -1313,51 +1346,51 @@ class PlayerController extends ChangeNotifier {
       if (_audioEffectsDisposed) return;
       _interruptionSub = session.interruptionEventStream.listen((event) {
         _autoResumeTimer?.cancel();
+        if (event.begin) {
+          routingGuard.markInterruption(active: true);
+        } else if (event.type != AudioInterruptionType.duck) {
+          routingGuard.markInterruption(active: false);
+        }
         unawaited(
           _audioHandler.handleInterruption(
             event,
-            autoResume: autoResumeAfterInterruption,
+            autoResume:
+                autoResumeAfterInterruption &&
+                routingGuard.pauseReason != PlaybackPauseReason.manual &&
+                !routingGuard.disconnectHold,
           ),
         );
       });
       _becomingNoisySub = session.becomingNoisyEventStream.listen((_) {
         _autoResumeTimer?.cancel();
-        unawaited(_audioHandler.pause());
+        _pausedRequestSerial = _playbackRequestSerial;
+        routingGuard.markDeviceDisconnected();
+        unawaited(_persistDisconnectHold(true));
+        unawaited(_audioHandler.pause(manual: false));
       });
       _previousDevices = await session.getDevices();
       if (_audioEffectsDisposed) return;
       _devicesSub = session.devicesStream.listen((devices) {
         if (_previousDevices != null) {
           final addedDevices = devices.difference(_previousDevices!);
-          if (addedDevices.isNotEmpty) {
-            // ignore: experimental_member_use
-            final hasNewAudioDevice = addedDevices.any(
-              (d) =>
-                  // ignore: experimental_member_use
-                  d.type == AudioDeviceType.bluetoothA2dp ||
-                  // ignore: experimental_member_use
-                  d.type == AudioDeviceType.bluetoothLe ||
-                  // ignore: experimental_member_use
-                  d.type == AudioDeviceType.bluetoothSco ||
-                  // ignore: experimental_member_use
-                  d.type == AudioDeviceType.wiredHeadset ||
-                  // ignore: experimental_member_use
-                  d.type == AudioDeviceType.wiredHeadphones ||
-                  // ignore: experimental_member_use
-                  d.type == AudioDeviceType.carAudio,
-            );
-
-            if (hasNewAudioDevice &&
-                autoPlayOnDeviceConnected &&
-                currentSong != null &&
-                !isPlaying) {
-              _autoResumeTimer?.cancel();
-              _autoResumeTimer = Timer(const Duration(milliseconds: 500), () {
-                if (!isPlaying && currentSong != null) {
-                  unawaited(_audioHandler.play());
-                }
-              });
-            }
+          if (routingGuard.canAutoPlayOnDeviceConnected(
+            autoPlaySettingEnabled: autoPlayOnDeviceConnected,
+            hasCurrentSong: currentSong != null,
+            isPlaying: isPlaying,
+            addedDevices: addedDevices,
+          )) {
+            _autoResumeTimer?.cancel();
+            _autoResumeTimer = Timer(const Duration(milliseconds: 500), () {
+              if (!isPlaying &&
+                  !isPreparing &&
+                  currentSong != null &&
+                  autoPlayOnDeviceConnected &&
+                  !routingGuard.inInterruption &&
+                  routingGuard.pauseReason != PlaybackPauseReason.manual) {
+                _markUserPlayback();
+                unawaited(_audioHandler.play());
+              }
+            });
           }
         }
         _previousDevices = devices;
@@ -1721,7 +1754,10 @@ class PlayerController extends ChangeNotifier {
         defaultTargetPlatform == TargetPlatform.android) {
       unawaited(
         _audioHandler.resumeOnAppReturn(
-          autoResume: autoResumeAfterInterruption,
+          autoResume:
+              autoResumeAfterInterruption &&
+              routingGuard.pauseReason != PlaybackPauseReason.manual &&
+              !routingGuard.disconnectHold,
           canResume: PlaybackAppReturn.consume,
         ),
       );
@@ -1878,6 +1914,7 @@ class PlayerController extends ChangeNotifier {
     autoPlayOnDeviceConnected =
         prefs.getBool(_autoPlayOnDeviceConnectedSettingKey) ??
         autoPlayOnDeviceConnected;
+    routingGuard.disconnectHold = prefs.getBool(_disconnectHoldKey) ?? false;
     volumeNormalizationEnabled =
         prefs.getBool(_volumeNormalizationEnabledSettingKey) ??
         volumeNormalizationEnabled;
@@ -2463,7 +2500,10 @@ class PlayerController extends ChangeNotifier {
 
       unawaited(loadLyrics(song));
       _startPositionSaving();
-      if (autoPlay && _pausedRequestSerial != requestSerial) {
+      if (autoPlay &&
+          _pausedRequestSerial != requestSerial &&
+          routingGuard.canAutoPlayOnStartup(autoPlaySettingEnabled: autoPlay)) {
+        _markUserPlayback();
         await _audioHandler.play();
         // 记录播放历史与本地播放统计（后台执行，不阻塞播放）
         unawaited(_historyService.record(song));

@@ -141,7 +141,7 @@ class MusicAudioHandler extends BaseAudioHandler
     }
     final generation = _transportGeneration;
     await _restoreDuckVolume();
-    if (resume && generation == _transportGeneration) await play();
+    if (resume && generation == _transportGeneration) await _play();
   }
 
   Future<void> _restoreDuckVolume() async {
@@ -162,20 +162,28 @@ class MusicAudioHandler extends BaseAudioHandler
 
   Future<void> Function()? _onNext;
   Future<void> Function()? _onPrevious;
+  void Function()? _onManualPlay;
+  void Function()? _onManualPause;
   int _queueIndex = 0;
   Song? _currentSong;
 
   void attachTransportControls({
     required Future<void> Function() onNext,
     required Future<void> Function() onPrevious,
+    void Function()? onManualPlay,
+    void Function()? onManualPause,
   }) {
     _onNext = onNext;
     _onPrevious = onPrevious;
+    _onManualPlay = onManualPlay;
+    _onManualPause = onManualPause;
   }
 
   void detachTransportControls() {
     _onNext = null;
     _onPrevious = null;
+    _onManualPlay = null;
+    _onManualPause = null;
   }
 
   Future<void> _restoreTrackSwitchVolume() async {
@@ -296,7 +304,10 @@ class MusicAudioHandler extends BaseAudioHandler
   }
 
   @override
-  Future<void> play() => _play();
+  Future<void> play() {
+    _onManualPlay?.call();
+    return _play();
+  }
 
   Future<void> _play({bool Function()? stillAllowed}) async {
     cancelInterruptionResume();
@@ -327,7 +338,10 @@ class MusicAudioHandler extends BaseAudioHandler
   }
 
   @override
-  Future<void> pause() async {
+  Future<void> pause({bool manual = true}) async {
+    if (manual) {
+      _onManualPause?.call();
+    }
     cancelInterruptionResume();
     await audioPlayer.pause();
     await _restoreTrackSwitchVolume();
