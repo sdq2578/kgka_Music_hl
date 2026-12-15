@@ -86,7 +86,7 @@ class _PersonalizationSettingsPageState
                     icon: Icons.image_rounded,
                     iconColor: colorScheme.primary,
                     title: '启用自定义背景',
-                    subtitle: '在所有页面上方显示自定义背景图',
+                    subtitle: '同步到首页、我的、设置和播放页面',
                     value: tc.backgroundEnabled,
                     onChanged: tc.backgroundImagePath == null
                         ? null

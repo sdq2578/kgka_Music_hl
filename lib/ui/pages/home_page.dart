@@ -9,7 +9,7 @@ import '../widgets/app_section.dart';
 import '../widgets/scroll_to_top_button.dart';
 import '../design_tokens.dart';
 
-import '../../config/app_config.dart';
+import '../../controllers/home_feed_controller.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
 import '../../models/app_version.dart';
@@ -22,7 +22,7 @@ import '../widgets/artwork.dart';
 import '../widgets/now_playing_badge.dart';
 import '../widgets/song_action_sheets.dart';
 import '../widgets/toast.dart';
-import 'album_shop_page.dart';
+import 'player_page.dart';
 import 'artist_detail_page.dart';
 import 'playlist_detail_page.dart';
 import 'search_page.dart';
@@ -44,6 +44,7 @@ class HomePage extends StatefulWidget {
     required this.localMusic,
     this.sectionIndex = 0,
     this.onTabSwitch,
+    this.onOpenPlayer,
   });
 
   final MusicApi api;
@@ -55,13 +56,17 @@ class HomePage extends StatefulWidget {
   final LocalMusicController localMusic;
   final int sectionIndex;
   final ValueChanged<int>? onTabSwitch;
+  final VoidCallback? onOpenPlayer;
 
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> {
-  static _HomeData? _cachedData;
+  _HomeData? _cachedData;
+  late final HomeFeedController _feed;
+  LoginSession? _lastSession;
+  bool _feedStarted = false;
   static bool _hasAutoPlayed = false;
 
   final _scrollController = ScrollController();
@@ -73,7 +78,6 @@ class _HomePageState extends State<HomePage> {
   var _autoUpdateDialogShown = false;
   var _isStartingPersonalFm = false;
   var _isLoadingPersonalFmPreview = false;
-  var _hasRequestedPersonalFmPreview = false;
   List<Song> _personalFmPreviewSongs = const [];
 
   @override
@@ -81,21 +85,10 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     _sectionIndex = widget.sectionIndex;
     _updateService = AppUpdateService(widget.api);
-    final cached = _cachedData;
-    if (cached != null) {
-      _future = Future.value(cached);
-      unawaited(_checkAndAutoPlay(cached));
-      // 有缓存数据，立即显示并后台静默刷新
-      _silentRefresh();
-    } else if (!widget.auth.isRestoring) {
-      _future = _load();
-    } else {
-      _tryRestoreFromCache();
-    }
+    _feed = HomeFeedController(widget.api, widget.cache);
+    _feed.addListener(_onFeedChanged);
     widget.auth.addListener(_handleAuthChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadPersonalFmPreview();
-    });
+    _handleAuthChanged();
     if (AppUpdateService.isSupportedPlatform) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _checkForUpdates());
     }
@@ -111,30 +104,165 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _feed.removeListener(_onFeedChanged);
+    _feed.dispose();
     _scrollController.dispose();
     widget.auth.removeListener(_handleAuthChanged);
     super.dispose();
   }
 
   void _handleAuthChanged() {
-    if (!widget.auth.isRestoring) {
-      if (widget.auth.isLoggedIn) {
-        _loadPersonalFmPreview();
-      } else {
-        _hasRequestedPersonalFmPreview = false;
-        if (_personalFmPreviewSongs.isNotEmpty && mounted) {
-          setState(() => _personalFmPreviewSongs = const []);
-        }
-      }
-    }
-    if (widget.auth.isRestoring || !widget.auth.isLoggedIn) {
+    if (widget.auth.isRestoring) return;
+    if (_feedStarted && identical(_lastSession, widget.auth.session)) return;
+    _feedStarted = true;
+    _lastSession = widget.auth.session;
+    unawaited(
+      _feed.setAccount(
+        widget.auth.isLoggedIn ? widget.auth.session?.userId : null,
+        authenticated: widget.auth.isLoggedIn,
+      ),
+    );
+  }
+
+  void _onFeedChanged() {
+    if (!mounted) return;
+    final data = _homeDataFromCache(_feed.payload);
+    setState(() {
+      _cachedData = data;
+      _future = Future.value(data);
+      _personalFmPreviewSongs = _feed.fmSongs;
+      _isLoadingPersonalFmPreview =
+          _feed.states[HomeModule.fm]?.loading ?? false;
+    });
+    if (data.daily.songs.isNotEmpty) unawaited(_checkAndAutoPlay(data));
+  }
+
+  Widget _moduleRefreshAction(HomeModule module, {bool onArtwork = false}) {
+    final state = _feed.states[module];
+    final colors = Theme.of(context).colorScheme;
+    final color = state?.failed == true
+        ? (onArtwork ? Colors.orangeAccent : colors.error)
+        : (onArtwork ? Colors.white : colors.primary);
+    return IconButton.filledTonal(
+      key: ValueKey('home-refresh-${module.name}'),
+      tooltip: state?.failed == true
+          ? '${module.label}更新失败，点击重试'
+          : '刷新${module.label}',
+      onPressed: state?.loading == true ? null : () => _refreshModule(module),
+      style: IconButton.styleFrom(
+        backgroundColor: onArtwork
+            ? Colors.black.withValues(alpha: .22)
+            : colors.surface.withValues(alpha: .80),
+        foregroundColor: color,
+        minimumSize: const Size(40, 40),
+      ),
+      icon: state?.loading == true
+          ? SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2, color: color),
+            )
+          : const Icon(Icons.refresh_rounded, size: 20),
+    );
+  }
+
+  Future<void> _refreshModule(HomeModule module) async {
+    final generation = _feed.generation;
+    final result = await _feed.refreshModule(module);
+    if (!mounted ||
+        generation != _feed.generation ||
+        result == HomeRefreshResult.superseded) {
       return;
     }
-    // 首次加载（无缓存）或 auth 恢复完成后触发加载
-    if (_future == null) {
-      setState(() {
-        _future = _load();
-      });
+    if (result == HomeRefreshResult.failed) {
+      Toast.error('${module.label}刷新失败，请稍后重试');
+    } else if (module == HomeModule.fm) {
+      final songs = _feed.fmSongs;
+      if (songs.isEmpty) {
+        Toast.info('暂时没有猜你喜欢歌曲，请稍后再试');
+      } else if (result == HomeRefreshResult.unchanged) {
+        Toast.info('猜你喜欢暂无新内容');
+      } else {
+        Toast.success('猜你喜欢已更新 ${songs.length} 首歌曲');
+      }
+    } else {
+      Toast.info(
+        result == HomeRefreshResult.unchanged
+            ? '${module.label}暂无新内容'
+            : '${module.label}已刷新',
+      );
+    }
+  }
+
+  Widget _batchAction() => IconButton.filledTonal(
+    key: const ValueKey('home-change-batch'),
+    tooltip: '为你推荐 · 换一批',
+    onPressed: _feed.changingBatch ? null : _feed.nextBatch,
+    style: IconButton.styleFrom(
+      backgroundColor: Colors.black.withValues(alpha: .22),
+      foregroundColor: Colors.white,
+      minimumSize: const Size(40, 40),
+    ),
+    icon: _feed.changingBatch
+        ? const SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: Colors.white,
+            ),
+          )
+        : const Icon(Icons.refresh_rounded, size: 20),
+  );
+
+  bool _isStartingRecommendations = false;
+  bool _playerRouteOpen = false;
+
+  void _openPlayer() {
+    if (widget.onOpenPlayer != null) {
+      widget.onOpenPlayer!();
+      return;
+    }
+    if (_playerRouteOpen) return;
+    _playerRouteOpen = true;
+    Navigator.of(context)
+        .push<void>(
+          MaterialPageRoute(
+            settings: const RouteSettings(name: '/player'),
+            builder: (_) =>
+                PlayerPage(player: widget.player, auth: widget.auth),
+          ),
+        )
+        .whenComplete(() => _playerRouteOpen = false);
+  }
+
+  Future<void> _startRecommendations() async {
+    if (_isStartingRecommendations) return;
+    final songs = List<Song>.of(_feed.batch);
+    if (songs.isEmpty) {
+      Toast.info('推荐歌曲还未准备好，可点右上角换一批');
+      return;
+    }
+    final player = widget.player;
+    final sameQueue =
+        player.queue.length == songs.length &&
+        List.generate(songs.length, (i) => i).every(
+          (i) =>
+              player.queue[i].hash == songs[i].hash &&
+              player.queue[i].source == songs[i].source,
+        );
+    if (!player.isPersonalFmActive && sameQueue && player.currentSong != null) {
+      if (!player.isPlaying) unawaited(player.togglePlay());
+      _openPlayer();
+      return;
+    }
+    setState(() => _isStartingRecommendations = true);
+    try {
+      final playing = player.playSong(songs.first, queue: songs);
+      // playSong publishes the selected song/queue before resolving its URL.
+      // Open immediately so network buffering is visible in the player itself.
+      _openPlayer();
+      await playing;
+    } finally {
+      if (mounted) setState(() => _isStartingRecommendations = false);
     }
   }
 
@@ -147,13 +275,14 @@ class _HomePageState extends State<HomePage> {
   /// 避免开关尚未从磁盘读出时被误判为关闭。
   Future<void> _checkAndAutoPlay(_HomeData data) async {
     if (_hasAutoPlayed) return;
+    final generation = _feed.generation;
     // 等待播放器设置恢复完成（含开机自启开关），最多兜底 2 秒，
     // 防止 SharedPreferences 异常时永久挂起。
     await Future.any([
       widget.player.settingsRestored,
       Future<void>.delayed(const Duration(seconds: 2)),
     ]);
-    if (!mounted || _hasAutoPlayed) return;
+    if (!mounted || _hasAutoPlayed || generation != _feed.generation) return;
     // 已有歌曲正在播放（例如通知栏/后台恢复），不抢占。
     if (widget.player.isPlaying) {
       _hasAutoPlayed = true;
@@ -183,7 +312,7 @@ class _HomePageState extends State<HomePage> {
           ? const Duration(milliseconds: 300)
           : Duration.zero;
       Future<void>.delayed(delay, () {
-        if (!mounted) return;
+        if (!mounted || generation != _feed.generation) return;
         // 二次校验：等待期间用户可能已手动开始播放或关闭开关。
         if (!widget.player.autoPlayOnStartupEnabled) return;
         if (widget.player.isPlaying) return;
@@ -192,111 +321,11 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  /// 后台静默刷新首页数据。
-  ///
-  /// 先从缓存显示（已在 initState/_tryRestoreFromCache 中完成），
-  /// 然后后台请求最新数据，成功后更新 UI，失败则保持缓存数据。
-  Future<void> _silentRefresh() async {
-    try {
-      final results = await Future.wait([
-        widget.api.dailyRecommend(),
-        widget.api.recommendedPlaylists(),
-        widget.api.albumShop(),
-        widget.api.topSongs(),
-        widget.api.topAlbums(pageSize: 10),
-        widget.api.recommendedSongCards(),
-      ]);
-      if (!mounted) return;
-      final data = _HomeData(
-        daily: results[0] as DailyRecommend,
-        playlists: results[1] as List<PlaylistSummary>,
-        albums: results[2] as List<AlbumShopItem>,
-        topSongs: results[3] as List<Song>,
-        topAlbums: results[4] as List<TopAlbumItem>,
-        recommendedSongCards: results[5] as List<RecommendedSongCard>,
-      );
-      _cachedData = data;
-      // 先触发自启播放，避免缓存写入失败（磁盘异常等）连带影响自动播放。
-      unawaited(_checkAndAutoPlay(data));
-      await widget.cache.write('cache_home', {
-        'daily': data.daily.toCache(),
-        'playlists': data.playlists.map((p) => p.toCache()).toList(),
-        'albums': data.albums.map((a) => a.toCache()).toList(),
-        'topSongs': data.topSongs.map((song) => song.toCache()).toList(),
-        'topAlbums': data.topAlbums.map(_topAlbumToCache).toList(),
-        'recommendedSongCards': data.recommendedSongCards
-            .map((card) => card.toCache())
-            .toList(),
-      });
-      if (!mounted) return;
-      setState(() {
-        _future = Future.value(data);
-      });
-    } catch (_) {
-      // 静默刷新失败，保持缓存数据不变
-    }
-  }
-
-  Future<_HomeData> _load() async {
-    final results = await Future.wait([
-      widget.api.dailyRecommend(),
-      widget.api.recommendedPlaylists(),
-      widget.api.albumShop(),
-      widget.api.topSongs(),
-      widget.api.topAlbums(pageSize: 10),
-      widget.api.recommendedSongCards(),
-    ]);
-    final data = _HomeData(
-      daily: results[0] as DailyRecommend,
-      playlists: results[1] as List<PlaylistSummary>,
-      albums: results[2] as List<AlbumShopItem>,
-      topSongs: results[3] as List<Song>,
-      topAlbums: results[4] as List<TopAlbumItem>,
-      recommendedSongCards: results[5] as List<RecommendedSongCard>,
-    );
-    _cachedData = data;
-    // 先触发自启播放，避免缓存写入失败（磁盘异常等）连带影响自动播放。
-    unawaited(_checkAndAutoPlay(data));
-    await widget.cache.write('cache_home', {
-      'daily': data.daily.toCache(),
-      'playlists': data.playlists.map((p) => p.toCache()).toList(),
-      'albums': data.albums.map((a) => a.toCache()).toList(),
-      'topSongs': data.topSongs.map((song) => song.toCache()).toList(),
-      'topAlbums': data.topAlbums.map(_topAlbumToCache).toList(),
-      'recommendedSongCards': data.recommendedSongCards
-          .map((card) => card.toCache())
-          .toList(),
-    });
-    return data;
-  }
-
-  Future<void> _tryRestoreFromCache() async {
-    final cached = await widget.cache.read<Map<String, dynamic>>(
-      'cache_home',
-      decode: (json) => json,
-      ttl: AppConfig.homeCacheTtl,
-    );
-    if (!mounted || _future != null) return;
-    if (cached != null) {
-      final data = _homeDataFromCache(cached.data);
-      _cachedData = data;
-      unawaited(_checkAndAutoPlay(data));
-      setState(() {
-        _future = Future.value(data);
-      });
-      // 缓存数据已显示，后台静默刷新
-      _silentRefresh();
-    } else {
-      // 无缓存数据，直接从网络加载
-      setState(() {
-        _future = _load();
-      });
-    }
-  }
-
   _HomeData _homeDataFromCache(Map<String, dynamic> json) {
     return _HomeData(
-      daily: DailyRecommend.fromCache(json['daily'] as Map<String, dynamic>),
+      daily: DailyRecommend.fromCache(
+        json['daily'] as Map<String, dynamic>? ?? {},
+      ),
       playlists: (json['playlists'] as List? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(PlaylistSummary.fromCache)
@@ -312,27 +341,17 @@ class _HomePageState extends State<HomePage> {
           .toList(),
       topAlbums: (json['topAlbums'] as List? ?? const [])
           .whereType<Map<String, dynamic>>()
-          .map(_topAlbumFromCache)
+          .map(TopAlbumItem.fromJson)
           .toList(),
-      recommendedSongCards:
-          (json['recommendedSongCards'] as List? ?? const [])
-              .whereType<Map<String, dynamic>>()
-              .map(RecommendedSongCard.fromCache)
-              .where((card) => card.cardId > 0 && card.songs.isNotEmpty)
-              .toList(),
+      recommendedSongCards: (json['recommendedSongCards'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(RecommendedSongCard.fromCache)
+          .where((card) => card.cardId > 0 && card.songs.isNotEmpty)
+          .toList(),
     );
   }
 
-  Future<void> _refresh() async {
-    final future = _load();
-    setState(() {
-      _future = future;
-    });
-    final fmFuture = !widget.player.isPersonalFmActive
-        ? _loadPersonalFmPreview(force: true)
-        : Future<void>.value();
-    await Future.wait([future, fmFuture]);
-  }
+  Future<void> _refresh() => _feed.refresh();
 
   Future<void> _checkForUpdates() async {
     try {
@@ -434,55 +453,33 @@ class _HomePageState extends State<HomePage> {
     widget.player.playSong(song, queue: queue);
   }
 
-  Future<void> _loadPersonalFmPreview({bool force = false}) async {
-    if (force) {
-      _hasRequestedPersonalFmPreview = false;
-    }
-    if (!mounted ||
-        widget.auth.isRestoring ||
-        !widget.auth.isLoggedIn ||
-        _isLoadingPersonalFmPreview ||
-        _hasRequestedPersonalFmPreview) {
-      return;
-    }
-
-    _hasRequestedPersonalFmPreview = true;
-    setState(() => _isLoadingPersonalFmPreview = true);
-    try {
-      final songs = await widget.api.personalFm();
-      if (!mounted || !widget.auth.isLoggedIn) {
-        return;
-      }
-      setState(() => _personalFmPreviewSongs = songs);
-    } catch (_) {
-      _hasRequestedPersonalFmPreview = false;
-    } finally {
-      if (mounted) {
-        setState(() => _isLoadingPersonalFmPreview = false);
-      }
-    }
-  }
-
   Future<void> _startPersonalFm() async {
     if (widget.player.isPersonalFmActive) {
-      await widget.player.togglePlay();
+      if (!widget.player.isPlaying) unawaited(widget.player.togglePlay());
+      _openPlayer();
       return;
     }
     if (_isStartingPersonalFm) {
       return;
     }
     if (!widget.auth.isLoggedIn) {
-      Toast.info('登录后才能使用私人 FM');
+      Toast.info('登录后才能使用猜你喜欢');
       return;
     }
 
     setState(() => _isStartingPersonalFm = true);
     try {
-      final success = await widget.player.startPersonalFm(
+      final generation = _feed.generation;
+      final hasPreview = _personalFmPreviewSongs.isNotEmpty;
+      final starting = widget.player.startPersonalFm(
         initialSongs: _personalFmPreviewSongs,
       );
+      if (hasPreview) _openPlayer();
+      final success = await starting;
+      if (!mounted || generation != _feed.generation) return;
+      if (success && !hasPreview) _openPlayer();
       if (!success) {
-        Toast.error(widget.player.errorMessage ?? '私人 FM 加载失败，请稍后再试');
+        Toast.error(widget.player.errorMessage ?? '猜你喜欢加载失败，请稍后再试');
       }
     } finally {
       if (mounted) {
@@ -504,19 +501,6 @@ class _HomePageState extends State<HomePage> {
           auth: widget.auth,
           artist: artist,
           player: widget.player,
-        ),
-      ),
-    );
-  }
-
-  void _openAlbumShop() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => AlbumShopPage(
-          api: widget.api,
-          auth: widget.auth,
-          player: widget.player,
-          initialAlbums: _cachedData?.albums ?? [],
         ),
       ),
     );
@@ -554,7 +538,7 @@ class _HomePageState extends State<HomePage> {
           child: FutureBuilder<_HomeData>(
             future: _future,
             builder: (context, snapshot) {
-              final data = snapshot.data ?? _cachedData;
+              final data = _cachedData;
               return RefreshIndicator(
                 onRefresh: _refresh,
                 child: CustomScrollView(
@@ -563,7 +547,8 @@ class _HomePageState extends State<HomePage> {
                   slivers: [
                     if (data == null &&
                         (_future == null ||
-                            snapshot.connectionState == ConnectionState.waiting))
+                            snapshot.connectionState ==
+                                ConnectionState.waiting))
                       const SliverToBoxAdapter(child: _HomeSkeleton())
                     else if (data == null && snapshot.hasError)
                       SliverFillRemaining(
@@ -579,7 +564,13 @@ class _HomePageState extends State<HomePage> {
                       SliverToBoxAdapter(
                         child: _RecommendHeader(
                           auth: widget.auth,
-                          albums: data!.albums,
+                          recommendations: _feed.batch,
+                          isRecommendationsLoading: _isStartingRecommendations,
+                          recommendationRefresh: _batchAction(),
+                          personalFmRefresh: _moduleRefreshAction(
+                            HomeModule.fm,
+                            onArtwork: true,
+                          ),
                           sectionIndex: _sectionIndex,
                           onSectionChanged: (value) {
                             if (value == -1) {
@@ -602,11 +593,12 @@ class _HomePageState extends State<HomePage> {
                           },
                           onPersonalFmPlay: _startPersonalFm,
                           isPersonalFmLoading:
-                              _isStartingPersonalFm || _isLoadingPersonalFmPreview,
+                              _isStartingPersonalFm ||
+                              _isLoadingPersonalFmPreview,
                           personalFmPreviewSong: _personalFmPreviewSongs.isEmpty
                               ? null
                               : _personalFmPreviewSongs.first,
-                          onAlbumTap: _openAlbumShop,
+                          onRecommendedPlay: _startRecommendations,
                           api: widget.api,
                           player: widget.player,
                           updateVersion: _updateBannerDismissed
@@ -630,32 +622,38 @@ class _HomePageState extends State<HomePage> {
                                 children: [
                                   _SongSection(
                                     title: '母带音质·精选',
-                                    songs: data.daily.songs,
+                                    songs: data!.daily.songs,
                                     onPlay: _playSong,
-                                    isLiked: (song) => widget.auth.isLiked(song),
-                                    onLikeTap: (song) => widget.auth.toggleLike(song),
+                                    isLiked: (song) =>
+                                        widget.auth.isLiked(song),
+                                    onLikeTap: (song) =>
+                                        widget.auth.toggleLike(song),
                                     auth: widget.auth,
                                     player: widget.player,
                                     onViewArtist: _openArtist,
                                   ),
+                                  if (data.recommendedSongCards.isNotEmpty)
+                                    _RecommendedSongCardRail(
+                                      cards: data.recommendedSongCards,
+                                      onTap: _openRecommendedSongCard,
+                                    ),
                                   _PlaylistRail(
                                     playlists: data.playlists,
                                     onTap: _openPlaylist,
+                                    refreshAction: _moduleRefreshAction(
+                                      HomeModule.playlists,
+                                    ),
                                   ),
                                   if (data.topSongs.isNotEmpty)
                                     _TopSongRail(
                                       songs: data.topSongs,
-                                      onPlay: (song) => _playSong(song, data.topSongs),
+                                      onPlay: (song) =>
+                                          _playSong(song, data.topSongs),
                                     ),
                                   if (data.topAlbums.isNotEmpty)
                                     _TopAlbumRail(
                                       albums: data.topAlbums,
                                       onTap: _openTopAlbum,
-                                    ),
-                                  if (data.recommendedSongCards.isNotEmpty)
-                                    _RecommendedSongCardRail(
-                                      cards: data.recommendedSongCards,
-                                      onTap: _openRecommendedSongCard,
                                     ),
                                 ],
                               ),
@@ -663,6 +661,7 @@ class _HomePageState extends State<HomePage> {
                             _PersistentTabPane(
                               visible: _sectionIndex == 1,
                               child: _RadioSection(
+                                key: ValueKey(_feed.generation),
                                 api: widget.api,
                                 player: widget.player,
                               ),
@@ -691,13 +690,16 @@ class _HomePageState extends State<HomePage> {
 class _RecommendHeader extends StatelessWidget {
   const _RecommendHeader({
     required this.auth,
-    required this.albums,
+    required this.recommendations,
+    required this.isRecommendationsLoading,
+    required this.recommendationRefresh,
+    required this.personalFmRefresh,
     required this.sectionIndex,
     required this.onSectionChanged,
     required this.onPersonalFmPlay,
     required this.isPersonalFmLoading,
     required this.personalFmPreviewSong,
-    required this.onAlbumTap,
+    required this.onRecommendedPlay,
     required this.api,
     required this.player,
     required this.updateVersion,
@@ -707,13 +709,16 @@ class _RecommendHeader extends StatelessWidget {
   });
 
   final AuthController auth;
-  final List<AlbumShopItem> albums;
+  final List<Song> recommendations;
+  final bool isRecommendationsLoading;
+  final Widget recommendationRefresh;
+  final Widget personalFmRefresh;
   final int sectionIndex;
   final ValueChanged<int> onSectionChanged;
   final VoidCallback onPersonalFmPlay;
   final bool isPersonalFmLoading;
   final Song? personalFmPreviewSong;
-  final VoidCallback onAlbumTap;
+  final VoidCallback onRecommendedPlay;
   final MusicApi api;
   final PlayerController player;
   final AppVersionInfo? updateVersion;
@@ -738,87 +743,93 @@ class _RecommendHeader extends StatelessWidget {
       bottom: false,
       child: Padding(
         padding: EdgeInsets.fromLTRB(18, isCarMode ? 4 : 10, 0, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (!isCarMode) ...[
-                Padding(
-                  padding: const EdgeInsets.only(right: 18),
-                  child: _TopTabs(
-                    auth: auth,
-                    index: sectionIndex,
-                    onChanged: onSectionChanged,
-                    onSettingsTap: onSettingsTap,
-                  ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!isCarMode) ...[
+              Padding(
+                padding: const EdgeInsets.only(right: 18),
+                child: _TopTabs(
+                  auth: auth,
+                  index: sectionIndex,
+                  onChanged: onSectionChanged,
+                  onSettingsTap: onSettingsTap,
                 ),
-                const SizedBox(height: 16),
-                Padding(
-                  padding: const EdgeInsets.only(right: 18),
-                  child: _SmartSearch(api: api, auth: auth, player: player),
+              ),
+              const SizedBox(height: 16),
+              Padding(
+                padding: const EdgeInsets.only(right: 18),
+                child: _SmartSearch(api: api, auth: auth, player: player),
+              ),
+            ],
+            if (updateVersion != null) ...[
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.only(right: 18),
+                child: AppUpdateBanner(
+                  version: updateVersion!,
+                  onTap: onUpdateTap,
+                  onClose: onUpdateClose,
                 ),
-              ],
-              if (updateVersion != null) ...[
-                const SizedBox(height: 10),
-                Padding(
-                  padding: const EdgeInsets.only(right: 18),
-                  child: AppUpdateBanner(
-                    version: updateVersion!,
-                    onTap: onUpdateTap,
-                    onClose: onUpdateClose,
-                  ),
-                ),
-              ],
-              if (sectionIndex == 0) ...[
-                const SizedBox(height: 14),
-                if (isUltraWide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 6,
-                        child: _FeatureShelf(
-                          albums: albums,
-                          player: player,
-                          onPersonalFmPlay: onPersonalFmPlay,
-                          isPersonalFmLoading: isPersonalFmLoading,
-                          personalFmPreviewSong: personalFmPreviewSong,
-                          onAlbumTap: onAlbumTap,
-                        ),
+              ),
+            ],
+            if (sectionIndex == 0) ...[
+              const SizedBox(height: 14),
+              if (isUltraWide)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 6,
+                      child: _FeatureShelf(
+                        recommendations: recommendations,
+                        isRecommendationsLoading: isRecommendationsLoading,
+                        recommendationRefresh: recommendationRefresh,
+                        personalFmRefresh: personalFmRefresh,
+                        player: player,
+                        onPersonalFmPlay: onPersonalFmPlay,
+                        isPersonalFmLoading: isPersonalFmLoading,
+                        personalFmPreviewSong: personalFmPreviewSong,
+                        onRecommendedPlay: onRecommendedPlay,
                       ),
-                      Expanded(
-                        flex: 4,
-                        child: _CarQuickStatsPills(
-                          auth: auth,
-                          player: player,
-                          onSwitchToMyTab: () => onSectionChanged(-1),
-                          api: api,
-                          isSideBySide: true,
-                        ),
-                      ),
-                    ],
-                  )
-                else ...[
-                  _FeatureShelf(
-                    albums: albums,
-                    player: player,
-                    onPersonalFmPlay: onPersonalFmPlay,
-                    isPersonalFmLoading: isPersonalFmLoading,
-                    personalFmPreviewSong: personalFmPreviewSong,
-                    onAlbumTap: onAlbumTap,
-                  ),
-                  if (isCarMode)
-                    _CarQuickStatsPills(
-                      auth: auth,
-                      player: player,
-                      onSwitchToMyTab: () => onSectionChanged(-1),
-                      api: api,
                     ),
-                ],
+                    Expanded(
+                      flex: 4,
+                      child: _CarQuickStatsPills(
+                        auth: auth,
+                        player: player,
+                        onSwitchToMyTab: () => onSectionChanged(-1),
+                        api: api,
+                        isSideBySide: true,
+                      ),
+                    ),
+                  ],
+                )
+              else ...[
+                _FeatureShelf(
+                  recommendations: recommendations,
+                  isRecommendationsLoading: isRecommendationsLoading,
+                  recommendationRefresh: recommendationRefresh,
+                  personalFmRefresh: personalFmRefresh,
+                  player: player,
+                  onPersonalFmPlay: onPersonalFmPlay,
+                  isPersonalFmLoading: isPersonalFmLoading,
+                  personalFmPreviewSong: personalFmPreviewSong,
+                  onRecommendedPlay: onRecommendedPlay,
+                ),
+                if (isCarMode)
+                  _CarQuickStatsPills(
+                    auth: auth,
+                    player: player,
+                    onSwitchToMyTab: () => onSectionChanged(-1),
+                    api: api,
+                  ),
               ],
             ],
-          ),
+          ],
         ),
-      );
+      ),
+    );
   }
 }
 
@@ -880,7 +891,9 @@ class _TopTabs extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 15,
                               color: entry.$1 == index
-                                  ? (isDark ? Colors.white : colorScheme.primary)
+                                  ? (isDark
+                                        ? Colors.white
+                                        : colorScheme.primary)
                                   : colorScheme.onSurfaceVariant,
                               fontWeight: entry.$1 == index
                                   ? FontWeight.w800
@@ -945,9 +958,9 @@ class _SmartSearch extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
+                color: colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],
@@ -958,20 +971,26 @@ class _SmartSearch extends StatelessWidget {
 
 class _FeatureShelf extends StatelessWidget {
   const _FeatureShelf({
-    required this.albums,
+    required this.recommendations,
+    required this.isRecommendationsLoading,
+    required this.recommendationRefresh,
+    required this.personalFmRefresh,
     required this.player,
     required this.onPersonalFmPlay,
     required this.isPersonalFmLoading,
     required this.personalFmPreviewSong,
-    required this.onAlbumTap,
+    required this.onRecommendedPlay,
   });
 
-  final List<AlbumShopItem> albums;
+  final List<Song> recommendations;
+  final bool isRecommendationsLoading;
+  final Widget recommendationRefresh;
+  final Widget personalFmRefresh;
   final PlayerController player;
   final VoidCallback onPersonalFmPlay;
   final bool isPersonalFmLoading;
   final Song? personalFmPreviewSong;
-  final VoidCallback onAlbumTap;
+  final VoidCallback onRecommendedPlay;
 
   @override
   Widget build(BuildContext context) {
@@ -988,52 +1007,44 @@ class _FeatureShelf extends StatelessWidget {
                   child: AnimatedBuilder(
                     animation: player,
                     builder: (context, _) {
-                      final currentFmSong = player.isPersonalFmActive
+                      final song = player.isPersonalFmActive
                           ? player.currentSong
                           : personalFmPreviewSong;
                       return _FeatureCard(
+                        key: const ValueKey('home-personal-fm'),
                         title: '猜你喜欢',
-                        subtitle: currentFmSong?.title ??
-                            '红心 Radio · 根据口味',
-                        imageUrl: currentFmSong?.coverUrl,
-                        gradient: const [
-                          Color(0xFFFFD88E),
-                          Color(0xFFFF8DA2),
-                        ],
+                        subtitle: song?.title ?? '红心 Radio · 根据口味',
+                        imageUrl: song?.coverUrl,
+                        gradient: const [Color(0xFFFFD88E), Color(0xFFFF8DA2)],
                         onTap: onPersonalFmPlay,
-                        loading: isPersonalFmLoading ||
-                            player.isLoadingPersonalFm,
-                        icon: player.isPersonalFmActive && player.isPlaying
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
+                        loading:
+                            !player.isPersonalFmActive &&
+                            (isPersonalFmLoading || player.isLoadingPersonalFm),
+                        refreshAction: personalFmRefresh,
+                        caption: player.isPersonalFmActive ? '继续收听' : '点击播放',
                       );
                     },
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: albums.isNotEmpty
-                      ? _FeatureCard(
-                          title: '新碟上架',
-                          subtitle:
-                              '${albums.first.singerName} · ${albums.first.albumName}',
-                          imageUrl: albums.first.coverUrl,
-                          gradient: const [
-                            Color(0xFF454A92),
-                            Color(0xFF78CAFF),
-                          ],
-                          onTap: onAlbumTap,
-                        )
-                      : _FeatureCard(
-                          title: '新碟上架',
-                          subtitle: '暂无新专辑',
-                          imageUrl: null,
-                          gradient: const [
-                            Color(0xFF454A92),
-                            Color(0xFF78CAFF),
-                          ],
-                          onTap: () {},
-                        ),
+                  child: _FeatureCard(
+                    key: const ValueKey('home-for-you'),
+                    title: '为你推荐',
+                    subtitle: recommendations.isEmpty
+                        ? '发现更多好歌'
+                        : recommendations.first.title,
+                    imageUrl: recommendations.isEmpty
+                        ? null
+                        : recommendations.first.coverUrl,
+                    gradient: const [Color(0xFF454A92), Color(0xFF78CAFF)],
+                    onTap: onRecommendedPlay,
+                    loading: isRecommendationsLoading,
+                    refreshAction: recommendationRefresh,
+                    caption: recommendations.isEmpty
+                        ? '等待推荐'
+                        : '${recommendations.length} 首 · 点击播放',
+                  ),
                 ),
               ],
             ),
@@ -1046,13 +1057,15 @@ class _FeatureShelf extends StatelessWidget {
 
 class _FeatureCard extends StatelessWidget {
   const _FeatureCard({
+    super.key,
     required this.title,
     required this.subtitle,
     required this.imageUrl,
     required this.gradient,
     required this.onTap,
     this.loading = false,
-    this.icon = Icons.play_arrow_rounded,
+    this.refreshAction,
+    this.caption,
   });
 
   final String title;
@@ -1061,7 +1074,8 @@ class _FeatureCard extends StatelessWidget {
   final List<Color> gradient;
   final VoidCallback onTap;
   final bool loading;
-  final IconData icon;
+  final Widget? refreshAction;
+  final String? caption;
 
   @override
   Widget build(BuildContext context) {
@@ -1072,52 +1086,56 @@ class _FeatureCard extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.md),
         child: Stack(
-            children: [
-              if (imageUrl != null)
-                Positioned.fill(
-                  child: Image.network(
-                    imageUrl!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
-                ),
+          children: [
+            if (imageUrl != null)
               Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: .16),
-                        Colors.black.withValues(alpha: .54),
-                      ],
-                    ),
+                child: Image.network(
+                  imageUrl!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: .16),
+                      Colors.black.withValues(alpha: .54),
+                    ],
                   ),
                 ),
               ),
-              Positioned(
-                right: 14,
-                bottom: 13,
-                child: loading
-                    ? const SizedBox.square(
-                        dimension: 24,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Icon(
-                        icon,
-                        color: Colors.white.withValues(alpha: .94),
-                        size: 32,
+            ),
+            Positioned(
+              right: 14,
+              bottom: 13,
+              child: loading
+                  ? const SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: Colors.white,
                       ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
+                    )
+                  : Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.white.withValues(alpha: .94),
+                      size: 32,
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.only(
+                      right: refreshAction == null ? 0 : 30,
+                    ),
+                    child: Text(
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -1127,26 +1145,45 @@ class _FeatureCard extends StatelessWidget {
                         fontSize: 16,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Colors.white.withValues(alpha: .82),
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
-                      ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Colors.white.withValues(alpha: .82),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
                     ),
-                  ],
+                  ),
+                ],
+              ),
+            ),
+            if (caption != null)
+              Positioned(
+                left: 14,
+                right: 48,
+                bottom: 20,
+                child: Text(
+                  caption!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-            ],
-          ),
+            if (refreshAction != null)
+              Positioned(right: 2, top: 2, child: refreshAction!),
+          ],
         ),
-      );
-    }
+      ),
+    );
   }
+}
 
 class _SongSection extends StatefulWidget {
   const _SongSection({
@@ -1204,15 +1241,20 @@ class _SongSectionState extends State<_SongSection> {
             children: [
               _SectionHeader(
                 title: widget.title,
-                action: IconButton.filledTonal(
-                  tooltip: '播放',
-                  onPressed: () =>
-                      widget.onPlay(widget.songs.first, widget.songs),
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  style: IconButton.styleFrom(
-                    fixedSize: const Size.square(42),
-                    shape: const CircleBorder(),
-                  ),
+                action: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton.filledTonal(
+                      tooltip: '播放',
+                      onPressed: () =>
+                          widget.onPlay(widget.songs.first, widget.songs),
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      style: IconButton.styleFrom(
+                        fixedSize: const Size.square(42),
+                        shape: const CircleBorder(),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 8),
@@ -1519,10 +1561,8 @@ class _TopSongRail extends StatelessWidget {
       height: 162,
       itemWidth: 110,
       topPadding: 20,
-      itemBuilder: (context, song) => _TopSongCard(
-        song: song,
-        onTap: () => onPlay(song),
-      ),
+      itemBuilder: (context, song) =>
+          _TopSongCard(song: song, onTap: () => onPlay(song)),
     );
   }
 }
@@ -1677,10 +1717,8 @@ class _RecommendedSongCardRail extends StatelessWidget {
       items: cards,
       height: 172,
       itemWidth: 120,
-      itemBuilder: (context, card) => _RecommendedSongCardTile(
-        card: card,
-        onTap: () => onTap(card),
-      ),
+      itemBuilder: (context, card) =>
+          _RecommendedSongCardTile(card: card, onTap: () => onTap(card)),
     );
   }
 }
@@ -1714,10 +1752,7 @@ class _RecommendedSongCardTile extends StatelessWidget {
                 : card.songSummary,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              color: colorScheme.onSurfaceVariant,
-            ),
+            style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
           ),
         ],
       ),
@@ -1726,10 +1761,15 @@ class _RecommendedSongCardTile extends StatelessWidget {
 }
 
 class _PlaylistRail extends StatefulWidget {
-  const _PlaylistRail({required this.playlists, required this.onTap});
+  const _PlaylistRail({
+    required this.playlists,
+    required this.onTap,
+    required this.refreshAction,
+  });
 
   final List<PlaylistSummary> playlists;
   final ValueChanged<PlaylistSummary> onTap;
+  final Widget refreshAction;
 
   @override
   State<_PlaylistRail> createState() => _PlaylistRailState();
@@ -1742,10 +1782,6 @@ class _PlaylistRailState extends State<_PlaylistRail> {
   @override
   Widget build(BuildContext context) {
     final playlists = widget.playlists;
-    if (playlists.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
     final visible = _expanded
         ? playlists
         : playlists.take(_collapsedCount).toList();
@@ -1759,10 +1795,12 @@ class _PlaylistRailState extends State<_PlaylistRail> {
             padding: const EdgeInsets.symmetric(horizontal: 18),
             child: _SectionHeader(
               title: '推荐歌单',
-              action: playlists.length > _collapsedCount
-                  ? TextButton.icon(
-                      onPressed: () =>
-                          setState(() => _expanded = !_expanded),
+              action: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (playlists.length > _collapsedCount)
+                    TextButton.icon(
+                      onPressed: () => setState(() => _expanded = !_expanded),
                       icon: Icon(
                         _expanded
                             ? Icons.expand_less_rounded
@@ -1770,8 +1808,10 @@ class _PlaylistRailState extends State<_PlaylistRail> {
                         size: 18,
                       ),
                       label: Text(_expanded ? '收起' : '展开全部'),
-                    )
-                  : const SizedBox.shrink(),
+                    ),
+                  widget.refreshAction,
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -1800,7 +1840,6 @@ class _PlaylistRailState extends State<_PlaylistRail> {
   }
 }
 
-
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({required this.title, required this.action});
 
@@ -1828,10 +1867,7 @@ class _SectionHeader extends StatelessWidget {
 }
 
 class _PlaylistCard extends StatelessWidget {
-  const _PlaylistCard({
-    required this.playlist,
-    required this.onTap,
-  });
+  const _PlaylistCard({required this.playlist, required this.onTap});
 
   final PlaylistSummary playlist;
   final VoidCallback onTap;
@@ -1840,7 +1876,9 @@ class _PlaylistCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final size = constraints.maxWidth.isInfinite ? 128.0 : constraints.maxWidth;
+        final size = constraints.maxWidth.isInfinite
+            ? 128.0
+            : constraints.maxWidth;
 
         return LiquidGlassCard(
           borderRadius: AppRadius.lg,
@@ -1882,7 +1920,7 @@ class _PlaylistCard extends StatelessWidget {
 }
 
 class _RadioSection extends StatefulWidget {
-  const _RadioSection({required this.api, required this.player});
+  const _RadioSection({super.key, required this.api, required this.player});
 
   final MusicApi api;
   final PlayerController player;
@@ -1892,15 +1930,13 @@ class _RadioSection extends StatefulWidget {
 }
 
 class _RadioSectionState extends State<_RadioSection> {
-  static Future<_RadioData>? _cachedFuture;
-
   late Future<_RadioData> _future;
   String? _loadingStationId;
 
   @override
   void initState() {
     super.initState();
-    _future = _cachedFuture ??= _load();
+    _future = _load();
   }
 
   Future<_RadioData> _load() async {
@@ -1938,7 +1974,6 @@ class _RadioSectionState extends State<_RadioSection> {
 
   Future<void> _refresh() async {
     final future = _load();
-    _cachedFuture = future;
     setState(() {
       _future = future;
     });
@@ -2842,21 +2877,3 @@ class _PillCard extends StatelessWidget {
     );
   }
 }
-
-Map<String, dynamic> _topAlbumToCache(TopAlbumItem album) => {
-  'id': album.id,
-  'name': album.name,
-  'singerName': album.singerName,
-  'coverUrl': album.coverUrl,
-  'publishTime': album.publishTime,
-  'songCount': album.songCount,
-};
-
-TopAlbumItem _topAlbumFromCache(Map<String, dynamic> json) => TopAlbumItem(
-  id: (json['id'] as String?) ?? '',
-  name: (json['name'] as String?) ?? '未知专辑',
-  singerName: json['singerName'] as String?,
-  coverUrl: json['coverUrl'] as String?,
-  publishTime: json['publishTime'] as String?,
-  songCount: json['songCount'] as int?,
-);

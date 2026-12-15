@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import '../design_tokens.dart';
 import 'package:flutter/services.dart';
 
 import '../../controllers/player_controller.dart';
+import '../../services/playback_notification_settings.dart';
+import '../widgets/toast.dart';
 
 class AudioInterruptionSettingsPage extends StatelessWidget {
   const AudioInterruptionSettingsPage({super.key, required this.player});
@@ -24,7 +27,7 @@ class AudioInterruptionSettingsPage extends StatelessWidget {
             : Brightness.light,
       ),
       child: Scaffold(
-        appBar: AppBar(title: const Text('后台打断机制')),
+        appBar: AppBar(title: const Text('后台播放与锁屏')),
         body: AnimatedBuilder(
           animation: player,
           builder: (context, _) {
@@ -51,10 +54,11 @@ class AudioInterruptionSettingsPage extends StatelessWidget {
                         child: Text(
                           '当你在听歌时，其他 App（如短视频、游戏）可能会抢占音频焦点导致音乐暂停。'
                           '你可以在下方调整打断行为。',
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                            height: 1.5,
-                          ),
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                                height: 1.5,
+                              ),
                         ),
                       ),
                     ],
@@ -70,17 +74,15 @@ class AudioInterruptionSettingsPage extends StatelessWidget {
                   child: Column(
                     children: [
                       SwitchListTile(
-                        value: !player.audioInterruptionEnabled,
+                        value: player.audioInterruptionEnabled,
                         onChanged: (value) =>
-                            player.setAudioInterruptionEnabled(!value),
+                            player.setAudioInterruptionEnabled(value),
                         secondary: Icon(
                           Icons.block_rounded,
                           color: colorScheme.primary,
                         ),
-                        title: const Text('阻止后台打断'),
-                        subtitle: const Text(
-                          '其他 App 播放音频时不会暂停当前音乐',
-                        ),
+                        title: const Text('短暂提示音时暂停音乐'),
+                        subtitle: const Text('关闭后短暂提示音只降低音量；其他应用独占音频时仍会暂停'),
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 14,
                         ),
@@ -98,7 +100,9 @@ class AudioInterruptionSettingsPage extends StatelessWidget {
                           color: colorScheme.primary,
                         ),
                         title: const Text('自动恢复播放'),
-                        subtitle: const Text('被打断后自动继续播放'),
+                        subtitle: const Text(
+                          '临时打断结束或返回 KA Music 时续播；手动暂停、拔出耳机后不自动播放',
+                        ),
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 14,
                         ),
@@ -106,6 +110,25 @@ class AudioInterruptionSettingsPage extends StatelessWidget {
                     ],
                   ),
                 ),
+                const SizedBox(height: 16),
+                if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.lock_outline_rounded),
+                      title: const Text('锁屏播放控制'),
+                      subtitle: const Text(
+                        '在系统中允许 KA Music 通知及锁屏显示，可查看歌曲、暂停和切歌',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () async {
+                        try {
+                          await PlaybackNotificationSettings.open();
+                        } catch (_) {
+                          Toast.error('请在手机设置 → 应用 → KA Music → 通知中调整');
+                        }
+                      },
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 // Compatibility notice
                 Container(
@@ -125,13 +148,15 @@ class AudioInterruptionSettingsPage extends StatelessWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          '兼容性提示：vivo / iQOO 等 OriginOS 系统对安卓音频框架做了深度定制，'
-                          '本功能在这些设备上可能无法正常生效。目前暂无适配方案，'
-                          '如遇到问题建议在系统设置中关闭相关后台音频优化。',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                            height: 1.5,
-                          ),
+                          '在视频应用里暂停视频，不一定会恢复音乐。返回 KA Music 后，'
+                          '如果之前是被其他应用打断、没有手动暂停，会尝试续播一次。'
+                          '仅亮屏解锁、下拉通知栏或通话中不会触发返回续播。'
+                          '锁屏卡片的样式和可见性由手机系统管理。',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                                height: 1.5,
+                              ),
                         ),
                       ),
                     ],

@@ -8,8 +8,9 @@ import '../../controllers/player_controller.dart';
 import '../../controllers/theme_controller.dart';
 import '../../models/music_models.dart';
 import '../../services/music_api.dart';
-import '../widgets/artwork.dart';
+import '../widgets/playlist_artwork.dart';
 import '../widgets/toast.dart';
+import '../widgets/import_playlist_sheet.dart';
 import 'cloud_drive_page.dart';
 import 'downloaded_songs_page.dart';
 import 'playback_history_page.dart';
@@ -373,6 +374,18 @@ class _LibraryPageState extends State<LibraryPage> {
                     ),
                   ),
 
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+                      child: OutlinedButton.icon(
+                        onPressed: () => showImportPlaylistSheet(
+                          context: context, api: widget.api, auth: widget.auth,
+                        ),
+                        icon: const Icon(Icons.playlist_add_rounded),
+                        label: const Text('导入 QQ / 网易云歌单'),
+                      ),
+                    ),
+                  ),
                   const SliverToBoxAdapter(child: SizedBox(height: 20)),
 
                   // 4. 折叠分组 1：我创建的歌单
@@ -410,6 +423,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                     onDelete: () => _deleteSelected(sortedCreated),
                                   ),
                                   _PlaylistGroup(
+                                    auth: widget.auth,
                                     playlists: sortedCreated,
                                     multiSelectMode: true,
                                     selectedIndices: _selectedIndices,
@@ -421,6 +435,7 @@ class _LibraryPageState extends State<LibraryPage> {
                             : (sortedCreated.isEmpty
                                 ? const _EmptyGroup()
                                 : _PlaylistGroup(
+                                    auth: widget.auth,
                                     playlists: sortedCreated,
                                     onOpen: _openPlaylist,
                                     onLongPress: (i) =>
@@ -445,6 +460,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         child: sortedCollected.isEmpty
                             ? const _EmptyGroup()
                             : _PlaylistGroup(
+                                auth: widget.auth,
                                 playlists: sortedCollected,
                                 onOpen: _openPlaylist,
                               ),
@@ -467,6 +483,7 @@ class _LibraryPageState extends State<LibraryPage> {
                           child: sortedAlbums.isEmpty
                               ? const _EmptyGroup()
                               : _PlaylistGroup(
+                                  auth: widget.auth,
                                   playlists: sortedAlbums,
                                   onOpen: _openPlaylist,
                                 ),
@@ -1133,6 +1150,7 @@ class _EmptyGroup extends StatelessWidget {
 
 class _PlaylistGroup extends StatelessWidget {
   const _PlaylistGroup({
+    required this.auth,
     required this.playlists,
     required this.onOpen,
     this.multiSelectMode = false,
@@ -1141,6 +1159,7 @@ class _PlaylistGroup extends StatelessWidget {
     this.onTapInMultiSelect,
   });
 
+  final AuthController auth;
   final List<PlaylistSummary> playlists;
   final void Function(PlaylistSummary) onOpen;
   final bool multiSelectMode;
@@ -1171,6 +1190,7 @@ class _PlaylistGroup extends StatelessWidget {
             borderRadius: AppRadius.lg,
             padding: EdgeInsets.zero,
             child: _PlaylistRow(
+              auth: auth,
               playlist: playlists[i],
               selected: multiSelectMode && selectedIndices.contains(i),
               multiSelectMode: multiSelectMode,
@@ -1192,6 +1212,7 @@ class _PlaylistGroup extends StatelessWidget {
         children: [
           for (var i = 0; i < playlists.length; i++) ...[
             _PlaylistRow(
+              auth: auth,
               playlist: playlists[i],
               selected: multiSelectMode && selectedIndices.contains(i),
               multiSelectMode: multiSelectMode,
@@ -1217,6 +1238,7 @@ class _PlaylistGroup extends StatelessWidget {
 
 class _PlaylistRow extends StatelessWidget {
   const _PlaylistRow({
+    required this.auth,
     required this.playlist,
     required this.onTap,
     this.onLongPress,
@@ -1224,6 +1246,7 @@ class _PlaylistRow extends StatelessWidget {
     this.multiSelectMode = false,
   });
 
+  final AuthController auth;
   final PlaylistSummary playlist;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
@@ -1261,7 +1284,7 @@ class _PlaylistRow extends StatelessWidget {
                 ),
               )
             else
-              Artwork(url: playlist.coverUrl, size: 44, borderRadius: 8),
+              PlaylistArtwork(auth: auth, playlist: playlist, size: 44),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

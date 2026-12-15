@@ -21,19 +21,40 @@ class ApiClient {
   String? token;
   String? t1;
   String? sessionId;
+  int sessionGeneration = 0;
 
   Future<dynamic> get(String path, [Map<String, Object?> query = const {}]) {
+    final headers = _headers;
     return _sendWithRetry(
-      () => _client.get(AppConfig.apiUri(path, query), headers: _headers),
+      () => _client.get(AppConfig.apiUri(path, query), headers: headers),
     );
   }
+
+  Future<dynamic> getVerified(
+    String path, [
+    Map<String, Object?> query = const {},
+  ]) {
+    final headers = _headers;
+    final uri = AppConfig.apiUri(path, query);
+    return _sendWithRetry(
+      () => _client.get(uri, headers: headers),
+      verified: true,
+    );
+  }
+
+  Future<dynamic> getRawVerified(Uri uri) => _sendWithRetry(
+    () => _client.get(uri, headers: {'Accept': 'application/json'}),
+    verified: true,
+    updateSession: false,
+  );
 
   /// 直接请求外部 URI（不经过 AppConfig.apiUri），返回原始 JSON。
   /// 用于跨平台 API 调用（如网易云 API）。
   Future<dynamic> getRaw(Uri uri) {
-    return _sendWithRetry(() => _client.get(uri, headers: {
-          'Accept': 'application/json',
-        }));
+    return _sendWithRetry(
+      () => _client.get(uri, headers: {'Accept': 'application/json'}),
+      updateSession: false,
+    );
   }
 
   Future<dynamic> post(
@@ -41,10 +62,11 @@ class ApiClient {
     Map<String, Object?> query = const {},
     Map<String, Object?>? body,
   }) {
+    final headers = _headers;
     return _sendWithRetry(
       () => _client.post(
         AppConfig.apiUri(path, query),
-        headers: _headers,
+        headers: headers,
         body: body == null ? null : jsonEncode(body),
       ),
     );
@@ -77,16 +99,23 @@ class ApiClient {
   Future<dynamic> _sendWithRetry(
     Future<http.Response> Function() request, {
     int maxRetries = 2,
+    bool verified = false,
+    bool updateSession = true,
   }) async {
+    final generation = sessionGeneration;
     for (var attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        final response = await request();
+        final response = await request().timeout(const Duration(seconds: 15));
         // 5xx 服务器错误可重试
         if (response.statusCode >= 500 && attempt < maxRetries) {
           await Future.delayed(Duration(milliseconds: 500 * (1 << attempt)));
           continue;
         }
-        return _processResponse(response);
+        return await _processResponse(
+          response,
+          verified: verified,
+          updateSession: updateSession && generation == sessionGeneration,
+        );
       } on http.ClientException {
         // 网络连接异常（连接超时、断网等），重试
         if (attempt < maxRetries) {
@@ -104,21 +133,44 @@ class ApiClient {
   }
 
   /// 处理响应：更新 sessionId、校验状态码、解码 JSON。
-  Future<dynamic> _processResponse(http.Response response) {
+  Future<dynamic> _processResponse(
+    http.Response response, {
+    bool verified = false,
+    bool updateSession = true,
+  }) {
     final responseSessionId = response.headers['x-kg-session-id'];
-    if (responseSessionId != null && responseSessionId.isNotEmpty) {
+    if (updateSession &&
+        responseSessionId != null &&
+        responseSessionId.isNotEmpty) {
       sessionId = responseSessionId;
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.body, statusCode: response.statusCode);
     }
     if (response.body.trim().isEmpty) {
+      if (verified) throw ApiException('服务返回为空');
       return Future.value(null);
     }
     try {
       final decoded = jsonDecode(response.body);
+      if (verified) {
+        if (decoded is! Map && decoded is! List) throw ApiException('服务返回格式异常');
+        if (decoded is Map) {
+          final code = int.tryParse('${decoded['code']}');
+          final status = int.tryParse('${decoded['status']}');
+          final error = int.tryParse(
+            '${decoded['errcode'] ?? decoded['err_code'] ?? decoded['error_code']}',
+          );
+          if (status == 0 ||
+              (code != null && code != 200 && code != 0) ||
+              (error != null && error != 0)) {
+            throw ApiException('服务未能完成请求', statusCode: code ?? error);
+          }
+        }
+      }
       return Future.value(unwrapData(decoded));
     } on FormatException {
+      if (verified) throw ApiException('服务返回格式异常');
       return Future.value(response.body);
     }
   }

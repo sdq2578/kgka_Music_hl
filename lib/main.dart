@@ -22,6 +22,7 @@ import 'ui/app_theme.dart';
 import 'ui/pages/app_shell.dart';
 import 'ui/pages/login_page.dart';
 import 'ui/widgets/toast.dart';
+import 'ui/widgets/app_background.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,26 +30,28 @@ Future<void> main() async {
 
   final client = ApiClient();
   final api = MusicApi(client);
-  final audioHandler = await AudioService.init(
-    builder: MusicAudioHandler.new,
-    config: const AudioServiceConfig(
-      androidNotificationChannelId: 'kgka_music_hl.playback',
-      androidNotificationChannelName: 'KA Music 播放控制',
-      androidStopForegroundOnPause: false,
-    ),
-  );
+  // audio_service has no Windows native implementation. just_audio_windows
+  // handles desktop playback; keep the same handler without a mobile service.
+  final audioHandler = Platform.isWindows
+      ? MusicAudioHandler()
+      : await AudioService.init(
+          builder: MusicAudioHandler.new,
+          config: MusicAudioHandler.serviceConfig,
+        );
 
   final themeController = ThemeController();
   // 先检测车机，再加载设置：首次安装时据检测结果决定车机模式默认值。
   await themeController.detectAutomotive(const DeviceInfoService());
   await themeController.load();
 
-  runApp(KaMusicApp(
-    client: client,
-    api: api,
-    audioHandler: audioHandler,
-    themeController: themeController,
-  ));
+  runApp(
+    KaMusicApp(
+      client: client,
+      api: api,
+      audioHandler: audioHandler,
+      themeController: themeController,
+    ),
+  );
 }
 
 class KaMusicApp extends StatefulWidget {
@@ -158,7 +161,6 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
-    if (!_player.desktopLyricsEnabled) return;
     switch (state) {
       case AppLifecycleState.resumed:
         _player.setAppForeground(true);
@@ -183,11 +185,11 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
           themeMode: _theme.themeMode,
           theme: AppTheme.light(
             seedColor: _theme.seedColor,
-            transparentBackground: _theme.backgroundEnabled,
+            transparentBackground: _theme.hasBackgroundImage,
           ),
           darkTheme: AppTheme.dark(
             seedColor: _theme.seedColor,
-            transparentBackground: _theme.backgroundEnabled,
+            transparentBackground: _theme.hasBackgroundImage,
           ),
           builder: (context, child) {
             // 全局字体大小（保留系统无障碍缩放）。
@@ -195,9 +197,11 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
             final textScaler = TextScaler.linear(baseScale * _theme.fontScale);
             return MediaQuery(
               data: MediaQuery.of(context).copyWith(textScaler: textScaler),
-              child: _AppBackground(
+              child: AppBackground(
                 themeController: _theme,
-                child: _SystemUiOverlay(child: child ?? const SizedBox.shrink()),
+                child: _SystemUiOverlay(
+                  child: child ?? const SizedBox.shrink(),
+                ),
               ),
             );
           },
@@ -221,111 +225,6 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
           ),
         );
       },
-    );
-  }
-}
-
-/// 全局背景图层。
-///
-/// 当用户启用了自定义背景图时，在所有页面内容下方显示背景图，
-/// 并叠加半透明遮罩（由 [ThemeController.backgroundOpacity] 控制）。
-class _AppBackground extends StatefulWidget {
-  const _AppBackground({required this.themeController, required this.child});
-
-  final ThemeController themeController;
-  final Widget child;
-
-  @override
-  State<_AppBackground> createState() => _AppBackgroundState();
-}
-
-class _AppBackgroundState extends State<_AppBackground> {
-  FileImage? _imageProvider;
-  String? _cachedPath;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.themeController.addListener(_onThemeChanged);
-    _updateProvider();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _precacheBackground();
-  }
-
-  @override
-  void didUpdateWidget(covariant _AppBackground oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.themeController != widget.themeController) {
-      oldWidget.themeController.removeListener(_onThemeChanged);
-      widget.themeController.addListener(_onThemeChanged);
-      _updateProvider();
-      _precacheBackground();
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.themeController.removeListener(_onThemeChanged);
-    super.dispose();
-  }
-
-  void _onThemeChanged() {
-    _updateProvider();
-    _precacheBackground();
-    setState(() {});
-  }
-
-  void _updateProvider() {
-    final path = widget.themeController.backgroundImagePath;
-    if (path != null && path != _cachedPath) {
-      _cachedPath = path;
-      _imageProvider = FileImage(File(path));
-    }
-  }
-
-  void _precacheBackground() {
-    if (_imageProvider != null) {
-      precacheImage(_imageProvider!, context);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = widget.themeController.backgroundEnabled;
-    final path = widget.themeController.backgroundImagePath;
-
-    if (!enabled || path == null || _imageProvider == null) {
-      return widget.child;
-    }
-
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final overlayColor = isDark ? const Color(0xFF06070A) : Colors.white;
-    final opacity = widget.themeController.backgroundOpacity;
-
-    return Stack(
-      children: [
-        // 背景图层（复用同一个 FileImage provider，避免重复解码）
-        Positioned.fill(
-          child: Image(
-            image: _imageProvider!,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: (_, _, _) => const SizedBox.shrink(),
-          ),
-        ),
-        // 半透明遮罩（opacity 越大遮罩越透明，背景图越明显）
-        Positioned.fill(
-          child: ColoredBox(
-            color: overlayColor.withValues(alpha: 1.0 - opacity),
-          ),
-        ),
-        // 页面内容
-        widget.child,
-      ],
     );
   }
 }

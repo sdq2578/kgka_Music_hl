@@ -20,25 +20,28 @@ Future<void> openArtistDetail({
   required Song song,
   ArtistRef? specificArtist,
 }) async {
-  if (specificArtist != null) {
-    if (!context.mounted) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ArtistDetailPage(
-          api: api,
-          auth: auth ?? AuthController(api, CacheService()),
-          artist: specificArtist,
-          player: player,
+  final artists = (specificArtist == null ? song.artists : [specificArtist])
+      .where((artist) => artist.name.trim().isNotEmpty)
+      .map(
+        (artist) => ArtistRef(
+          // 网易云和本地文件的 ID 不能传给酷狗歌手接口。
+          id: song.source == SongSource.kugou && artist.id != '0'
+              ? artist.id
+              : '',
+          name: artist.name.trim(),
+          avatarUrl: artist.avatarUrl,
         ),
-      ),
-    );
-    return;
-  }
-
-  final artists = List<ArtistRef>.from(song.artists);
+      )
+      .toList();
   if (artists.isEmpty) {
     final rawArtist = song.artist.trim();
-    if (rawArtist.isEmpty || rawArtist == '未知艺人' || rawArtist == '未知歌手') {
+    if (rawArtist.isEmpty ||
+        const [
+          '未知艺人',
+          '未知歌手',
+          '<unknown>',
+          'unknown',
+        ].contains(rawArtist.toLowerCase())) {
       Toast.info('暂无歌手信息');
       return;
     }
@@ -127,6 +130,7 @@ class ClickableArtistText extends StatelessWidget {
     this.maxLines = 1,
     this.overflow = TextOverflow.ellipsis,
     this.padding,
+    this.showChevron = false,
   });
 
   final Song song;
@@ -138,6 +142,7 @@ class ClickableArtistText extends StatelessWidget {
   final int? maxLines;
   final TextOverflow overflow;
   final EdgeInsetsGeometry? padding;
+  final bool showChevron;
 
   @override
   Widget build(BuildContext context) {
@@ -150,26 +155,41 @@ class ClickableArtistText extends StatelessWidget {
       style: style,
     );
 
+    if (showChevron) {
+      child = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(child: child),
+          const SizedBox(width: 2),
+          Icon(Icons.chevron_right_rounded, size: 18, color: style?.color),
+        ],
+      );
+    }
+
     if (padding != null) {
       child = Padding(padding: padding!, child: child);
     }
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        if (onTap != null) {
-          onTap!();
-        } else if (api != null && auth != null && player != null) {
-          openArtistDetail(
-            context: context,
-            api: api!,
-            auth: auth!,
-            player: player!,
-            song: song,
-          );
-        }
-      },
-      child: child,
+    return Semantics(
+      button: true,
+      label: '查看歌手歌曲：$displayText',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (onTap != null) {
+            onTap!();
+          } else if (api != null && auth != null && player != null) {
+            openArtistDetail(
+              context: context,
+              api: api!,
+              auth: auth!,
+              player: player!,
+              song: song,
+            );
+          }
+        },
+        child: child,
+      ),
     );
   }
 }

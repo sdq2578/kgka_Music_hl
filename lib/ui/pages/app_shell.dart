@@ -74,6 +74,7 @@ class _AppShellState extends State<AppShell>
   }
 
   void _openPlayer() {
+    if (_playerVisible) return;
     setState(() => _playerVisible = true);
     _playerController.forward(from: 0);
   }
@@ -247,6 +248,7 @@ class _AppShellState extends State<AppShell>
                       return MaterialPageRoute(
                         builder: (navContext) {
                           final homePage = HomePage(
+                            onOpenPlayer: _openPlayer,
                             api: widget.api,
                             auth: widget.auth,
                             player: widget.player,
@@ -308,6 +310,7 @@ class _AppShellState extends State<AppShell>
     final portraitIndex = _getPortraitIndex();
 
     final homePage = HomePage(
+      onOpenPlayer: _openPlayer,
       api: widget.api,
       auth: widget.auth,
       player: widget.player,

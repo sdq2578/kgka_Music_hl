@@ -8,6 +8,7 @@ import '../core/api_client.dart';
 import '../models/music_models.dart';
 import '../services/cache_service.dart';
 import '../services/music_api.dart';
+import '../services/playlist_cover_service.dart';
 import '../services/vip_background_task.dart';
 
 class AuthController extends ChangeNotifier {
@@ -23,6 +24,12 @@ class AuthController extends ChangeNotifier {
   final MusicApi _api;
   final CacheService _cacheService;
   late final VipBackgroundTask _vipBackgroundTask = VipBackgroundTask(_api);
+  late final PlaylistCoverService playlistCovers = PlaylistCoverService(
+    _api,
+    _cacheService,
+    currentAccount: () => session?.userId,
+  );
+  int playlistCoverRevision = 0;
 
   bool isRestoring = true;
   bool isLoading = false;
@@ -32,6 +39,7 @@ class AuthController extends ChangeNotifier {
   List<PlaylistSummary> playlists = const [];
 
   final Set<String> _likedHashes = {};
+  final Set<String> _likeMutations = {};
 
   bool get isLoggedIn => session?.isValid == true;
 
@@ -47,7 +55,9 @@ class AuthController extends ChangeNotifier {
 
   Future<void> toggleLike(Song song) async {
     final playlist = likedPlaylist;
-    if (playlist == null) return;
+    final account = session?.userId;
+    final mutationKey = '$account:${song.hash}';
+    if (playlist == null || !_likeMutations.add(mutationKey)) return;
 
     final liked = _likedHashes.contains(song.hash);
     final targetListId = playlist.listId?.isNotEmpty == true
@@ -64,23 +74,50 @@ class AuthController extends ChangeNotifier {
           song,
         );
         await _api.removeFromPlaylist(targetListId, playlistSong);
+        if (session?.userId != account) return;
         _likedHashes.remove(song.hash);
       } else {
         await _api.addToPlaylist(targetListId, song);
+        if (session?.userId != account) return;
         _likedHashes.add(song.hash);
       }
+      _changePlaylistCount(playlist, liked ? -1 : 1);
+      notifyListeners();
       await _invalidatePlaylistDetailCache(playlist);
       await _persistLikedHashes();
+      await _saveCachedPlaylists(playlists);
       notifyListeners();
-    } catch (error) {
-      // Revert on failure
-      if (liked) {
-        _likedHashes.add(song.hash);
-      } else {
-        _likedHashes.remove(song.hash);
-      }
-      rethrow;
+    } finally {
+      _likeMutations.remove(mutationKey);
     }
+  }
+
+  void _changePlaylistCount(PlaylistSummary playlist, int delta) {
+    final current = findUserPlaylist(playlist) ?? playlist;
+    final count = current.songCount == null
+        ? _likedHashes.length
+        : (current.songCount! + delta).clamp(0, 1 << 31);
+    playlists = [
+      for (final item in playlists)
+        if (item.id == current.id) item.withSongCount(count) else item,
+    ];
+  }
+
+  Future<void> setCustomPlaylistCover(
+    PlaylistSummary playlist,
+    String? path,
+  ) async {
+    final account = session?.userId;
+    if (account == null) return;
+    final target = findUserPlaylist(playlist);
+    if (target == null ||
+        !(target.isCreatedPlaylist || target.isLikedPlaylist)) {
+      return;
+    }
+    await playlistCovers.setCustomCover(account, target.id, path);
+    if (session?.userId != account) return;
+    playlistCoverRevision++;
+    notifyListeners();
   }
 
   Future<Song> _resolveLikedSongForRemoval(
@@ -96,9 +133,11 @@ class AuthController extends ChangeNotifier {
       try {
         final songs = await _api.playlistSongs(id, fetchAll: true);
         for (final song in songs) {
-          final sameHash = sourceHash.isNotEmpty &&
+          final sameHash =
+              sourceHash.isNotEmpty &&
               song.hash.trim().toLowerCase() == sourceHash;
-          final sameId = sourceHash.isEmpty &&
+          final sameId =
+              sourceHash.isEmpty &&
               (song.id == sourceSong.id || song.albumAudioId == sourceSong.id);
           if ((sameHash || sameId) && song.id.isNotEmpty) {
             return song;
@@ -113,6 +152,11 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> _invalidatePlaylistDetailCache(PlaylistSummary playlist) async {
+    final account = session?.userId;
+    if (account != null) {
+      await playlistCovers.invalidate(account, playlist.id);
+      playlistCoverRevision++;
+    }
     final ids = <String>{playlist.id, playlist.listId ?? ''}
       ..removeWhere((id) => id.isEmpty);
     for (final id in ids) {
@@ -195,6 +239,11 @@ class AuthController extends ChangeNotifier {
     });
   }
 
+  Future<void> refreshImportedPlaylist(PlaylistSummary playlist) async {
+    await _invalidatePlaylistDetailCache(playlist);
+    await refreshProfile(silent: true);
+  }
+
   Future<void> deleteOrUncollectPlaylist(PlaylistSummary playlist) async {
     final target = findUserPlaylist(playlist) ?? playlist;
     final listId = _playlistListId(target);
@@ -207,6 +256,11 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> addSongToPlaylist(PlaylistSummary playlist, Song song) async {
+    if (playlist.isLikedPlaylist) {
+      if (isLiked(song)) return;
+      await _run(() => toggleLike(song));
+      return;
+    }
     final listId = _playlistListId(playlist);
     if (listId == null) return;
     await _run(() async {
@@ -225,6 +279,10 @@ class AuthController extends ChangeNotifier {
     Song song,
   ) async {
     final target = findUserPlaylist(playlist) ?? playlist;
+    if (target.isLikedPlaylist && isLiked(song)) {
+      await _run(() => toggleLike(song));
+      return;
+    }
     final listId = _playlistListId(target);
     if (listId == null) return;
     await _run(() async {
@@ -459,15 +517,25 @@ class AuthController extends ChangeNotifier {
 
   Future<void> _syncLikedSongs() async {
     final playlist = likedPlaylist;
+    final account = session?.userId;
     if (playlist == null) return;
 
     try {
       final songs = await _api.playlistSongs(playlist.id, fetchAll: true);
+      if (session?.userId != account) return;
       _likedHashes.clear();
       for (final song in songs) {
         _likedHashes.add(song.hash);
       }
       await _persistLikedHashes();
+      playlists = [
+        for (final item in playlists)
+          if (item.id == playlist.id)
+            item.withSongCount(_likedHashes.length)
+          else
+            item,
+      ];
+      await _saveCachedPlaylists(playlists);
     } catch (_) {
       await _loadLikedHashes();
     }

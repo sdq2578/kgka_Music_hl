@@ -1,19 +1,158 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/music_models.dart';
+import 'local_audio_support.dart';
 
 class MusicAudioHandler extends BaseAudioHandler
     with QueueHandler, SeekHandler {
-  MusicAudioHandler() {
-    audioPlayer.playbackEventStream
-        .map(_playbackStateForEvent)
-        .pipe(playbackState);
+  static const serviceConfig = AudioServiceConfig(
+    androidNotificationChannelId: 'kgka_music_hl.playback',
+    androidNotificationChannelName: 'KA Music 播放控制',
+    androidNotificationIcon: 'drawable/ic_stat_music',
+    androidStopForegroundOnPause: false,
+  );
+
+  MusicAudioHandler({AudioPlayer? player})
+    : audioPlayer = player ?? AudioPlayer(handleInterruptions: false) {
+    // just_audio 0.10 emits playing and playback events together here. Reading
+    // its separately derived `playing` getter from playbackEventStream can
+    // publish the previous state and leave Android's media session inactive.
+    _playerSub = audioPlayer.playerEventStream.listen((event) {
+      _lastEvent = event;
+      playbackState.add(_playbackStateForEvent(event));
+      if (_sourceReady) _updateDuration(event.playbackEvent.duration);
+    });
+    _speedSub = audioPlayer.speedStream.listen((_) {
+      final event = _lastEvent;
+      if (event != null) playbackState.add(_playbackStateForEvent(event));
+    });
   }
 
-  final AudioPlayer audioPlayer = AudioPlayer();
+  final AudioPlayer audioPlayer;
+  bool _sourceReady = false;
+  late final StreamSubscription<PlayerEvent> _playerSub;
+  late final StreamSubscription<double> _speedSub;
+  PlayerEvent? _lastEvent;
+  bool _resumeAfterInterruption = false;
+  bool _resumeOnAppReturn = false;
+  bool _appForeground = true;
+  int _foregroundGeneration = 0;
+  double? _volumeBeforeDuck;
+  int _transportGeneration = 0;
+
+  void cancelInterruptionResume() {
+    _resumeAfterInterruption = false;
+    _resumeOnAppReturn = false;
+    _transportGeneration++;
+  }
+
+  void setAppForeground(bool foreground) {
+    if (_appForeground == foreground) return;
+    _appForeground = foreground;
+    _foregroundGeneration++;
+  }
+
+  /// A permanent loss never resumes on focus gain. An intentional return from
+  /// another app may resume the interrupted track once, after native checks.
+  /// Consume the native return marker even without pending playback, so a later
+  /// unlock/dialog cannot reuse it. Manual transport always invalidates this.
+  Future<void> resumeOnAppReturn({
+    required bool autoResume,
+    required Future<bool> Function() canResume,
+  }) async {
+    final generation = _transportGeneration;
+    final foregroundGeneration = _foregroundGeneration;
+    var allowed = false;
+    try {
+      allowed = await canResume();
+    } catch (_) {
+      // Missing platform support must never turn into unsolicited playback.
+    }
+    if (generation != _transportGeneration ||
+        foregroundGeneration != _foregroundGeneration ||
+        !_appForeground) {
+      return;
+    }
+    final resume = allowed && autoResume && _resumeOnAppReturn;
+    _resumeOnAppReturn = false;
+    if (resume &&
+        _sourceReady &&
+        !audioPlayer.playing &&
+        audioPlayer.processingState != ProcessingState.completed) {
+      await _play(
+        stillAllowed: () =>
+            _appForeground && _foregroundGeneration == foregroundGeneration,
+      );
+    }
+  }
+
+  /// Focus gain resumes transient interruptions only. Separately remember
+  /// interrupted playback for a verified return to the app, even after LOSS.
+  Future<void> handleInterruption(
+    AudioInterruptionEvent event, {
+    required bool autoResume,
+  }) async {
+    if (event.begin) {
+      _transportGeneration++;
+      if (!autoResume) cancelInterruptionResume();
+      if (event.type != AudioInterruptionType.duck) {
+        _resumeOnAppReturn =
+            autoResume &&
+            (_resumeOnAppReturn ||
+                _resumeAfterInterruption ||
+                (_sourceReady && audioPlayer.playing));
+      }
+      switch (event.type) {
+        case AudioInterruptionType.duck:
+          if (audioPlayer.playing && _volumeBeforeDuck == null) {
+            _volumeBeforeDuck = audioPlayer.volume;
+            await audioPlayer.setVolume(_volumeBeforeDuck! * .25);
+          }
+        case AudioInterruptionType.pause:
+          _resumeAfterInterruption =
+              autoResume &&
+              (_resumeAfterInterruption ||
+                  (_sourceReady && audioPlayer.playing));
+          await audioPlayer.pause();
+        case AudioInterruptionType.unknown:
+          _resumeAfterInterruption = false;
+          await audioPlayer.pause();
+      }
+      return;
+    }
+    final resume =
+        event.type == AudioInterruptionType.pause &&
+        autoResume &&
+        _resumeAfterInterruption &&
+        _sourceReady;
+    // A duck-end event must not consume an outstanding pause interruption.
+    if (event.type != AudioInterruptionType.duck && !resume) {
+      _resumeAfterInterruption = false;
+    }
+    final generation = _transportGeneration;
+    await _restoreDuckVolume();
+    if (resume && generation == _transportGeneration) await play();
+  }
+
+  Future<void> _restoreDuckVolume() async {
+    final volume = _volumeBeforeDuck;
+    _volumeBeforeDuck = null;
+    if (volume != null) await audioPlayer.setVolume(volume);
+  }
+
+  void _updateDuration(Duration? duration) {
+    final item = mediaItem.value;
+    if (item != null &&
+        duration != null &&
+        duration > Duration.zero &&
+        item.duration != duration) {
+      mediaItem.add(item.copyWith(duration: duration));
+    }
+  }
 
   Future<void> Function()? _onNext;
   Future<void> Function()? _onPrevious;
@@ -39,6 +178,8 @@ class MusicAudioHandler extends BaseAudioHandler
     required List<Song> queueSongs,
     required int queueIndex,
   }) async {
+    cancelInterruptionResume();
+    await _restoreDuckVolume();
     _currentSong = song;
     _queueIndex = queueIndex < 0 ? 0 : queueIndex;
     final currentItem = _mediaItemFor(song);
@@ -48,16 +189,32 @@ class MusicAudioHandler extends BaseAudioHandler
       queue.add(items);
     }
     mediaItem.add(currentItem);
-    if (url.startsWith('http://') || url.startsWith('https://')) {
-      await audioPlayer.setUrl(url);
-    } else {
-      await audioPlayer.setAudioSource(AudioSource.file(url));
+    _sourceReady = false;
+    try {
+      // A rejected local file must not leave the previous song playing under
+      // the new title, including when transport controls come from Android.
+      await audioPlayer.pause();
+      final isNetwork = url.startsWith('http://') || url.startsWith('https://');
+      if (!isNetwork) {
+        final issue = unsupportedLocalAudio(url);
+        if (issue != null) throw issue;
+      }
+      if (isNetwork) {
+        await audioPlayer.setUrl(url);
+      } else {
+        await audioPlayer.setAudioSource(AudioSource.file(url));
+      }
+      _sourceReady = true;
+      _updateDuration(audioPlayer.duration);
+    } catch (_) {
+      await audioPlayer.stop();
+      rethrow;
     }
   }
 
   @override
-  Future<void> updateQueue(List<MediaItem> newQueue) async {
-    queue.add(newQueue);
+  Future<void> updateQueue(List<MediaItem> queue) async {
+    this.queue.add(queue);
   }
 
   Future<void> setSongQueue({
@@ -95,26 +252,48 @@ class MusicAudioHandler extends BaseAudioHandler
       'translationLyric': ?translationText,
       'romanLyric': ?romanizationText,
     };
-    final updated = MediaItem(
-      id: song.hash.isEmpty ? song.id : song.hash,
-      album: song.albumName,
-      title: song.title,
-      artist: song.artist,
-      duration: song.duration,
-      artUri: song.coverUrl == null ? null : Uri.tryParse(song.coverUrl!),
+    final updated = (mediaItem.value ?? _mediaItemFor(song)).copyWith(
       extras: extras,
     );
     mediaItem.add(updated);
   }
 
   @override
-  Future<void> play() async {
-    unawaited(audioPlayer.play());
+  Future<void> play() => _play();
+
+  Future<void> _play({bool Function()? stillAllowed}) async {
+    cancelInterruptionResume();
+    final generation = _transportGeneration;
+    await _restoreDuckVolume();
+    if (!_sourceReady ||
+        generation != _transportGeneration ||
+        stillAllowed?.call() == false) {
+      return;
+    }
+    if (audioPlayer.processingState == ProcessingState.completed) {
+      await audioPlayer.seek(Duration.zero);
+    }
+    if (generation != _transportGeneration || stillAllowed?.call() == false) {
+      return;
+    }
+    unawaited(
+      audioPlayer.play().catchError((Object error) {
+        playbackState.add(
+          playbackState.value.copyWith(
+            playing: false,
+            processingState: AudioProcessingState.error,
+            errorMessage: error.toString(),
+          ),
+        );
+      }),
+    );
   }
 
   @override
   Future<void> pause() async {
+    cancelInterruptionResume();
     await audioPlayer.pause();
+    await _restoreDuckVolume();
   }
 
   @override
@@ -124,20 +303,27 @@ class MusicAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> skipToNext() async {
+    cancelInterruptionResume();
     await _onNext?.call();
   }
 
   @override
   Future<void> skipToPrevious() async {
+    cancelInterruptionResume();
     await _onPrevious?.call();
   }
 
   @override
   Future<void> stop() async {
+    cancelInterruptionResume();
     await audioPlayer.stop();
+    await _restoreDuckVolume();
   }
 
   Future<void> close() async {
+    cancelInterruptionResume();
+    await _playerSub.cancel();
+    await _speedSub.cancel();
     await audioPlayer.dispose();
   }
 
@@ -153,17 +339,28 @@ class MusicAudioHandler extends BaseAudioHandler
     );
   }
 
-  PlaybackState _playbackStateForEvent(PlaybackEvent event) {
+  PlaybackState _playbackStateForEvent(PlayerEvent event) {
+    final playback = event.playbackEvent;
     return PlaybackState(
       controls: [
         MediaControl.skipToPrevious,
-        if (audioPlayer.playing) MediaControl.pause else MediaControl.play,
+        // Standard PLAY_PAUSE (85) also works on OEM lock screens which
+        // discard audio_service's bypass MUTE/RECORD key codes for play/pause.
+        MediaControl(
+          androidIcon: event.playing
+              ? MediaControl.pause.androidIcon
+              : MediaControl.play.androidIcon,
+          label: event.playing ? '暂停' : '播放',
+          action: MediaAction.playPause,
+        ),
         MediaControl.skipToNext,
       ],
       systemActions: const {
         MediaAction.seek,
         MediaAction.seekBackward,
         MediaAction.seekForward,
+        MediaAction.skipToPrevious,
+        MediaAction.skipToNext,
       },
       androidCompactActionIndices: const [0, 1, 2],
       processingState: const {
@@ -172,10 +369,11 @@ class MusicAudioHandler extends BaseAudioHandler
         ProcessingState.buffering: AudioProcessingState.buffering,
         ProcessingState.ready: AudioProcessingState.ready,
         ProcessingState.completed: AudioProcessingState.completed,
-      }[audioPlayer.processingState]!,
-      playing: audioPlayer.playing,
-      updatePosition: audioPlayer.position,
-      bufferedPosition: audioPlayer.bufferedPosition,
+      }[playback.processingState]!,
+      playing: event.playing,
+      updatePosition: playback.updatePosition,
+      bufferedPosition: playback.bufferedPosition,
+      updateTime: playback.updateTime,
       speed: audioPlayer.speed,
       queueIndex: _queueIndex,
     );

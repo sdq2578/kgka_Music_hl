@@ -88,7 +88,7 @@ Future<void> checkAppUpdateManually({
     }
 
     if (version == null) {
-      Toast.success('当前已是最新版本');
+      Toast.info('你的项目暂无可用的新版本');
       return;
     }
 

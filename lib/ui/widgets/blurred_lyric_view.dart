@@ -67,6 +67,78 @@ class _BlurredLyricViewState extends State<BlurredLyricView>
   @override
   final scrollYNotifier = ValueNotifier<double>(0.0);
 
+  int? _tappedIndex;
+  Timer? _tapFeedbackTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    controller.registerEvent(LyricEvent.reset, _clearTapFeedback);
+  }
+
+  void _clearTapFeedback(dynamic _) {
+    _tapFeedbackTimer?.cancel();
+    if (mounted && _tappedIndex != null) {
+      setState(() => _tappedIndex = null);
+    }
+  }
+
+  @override
+  void dispose() {
+    _tapFeedbackTimer?.cancel();
+    controller.unregisterEvent(LyricEvent.reset, _clearTapFeedback);
+    super.dispose();
+    scrollYNotifier.dispose();
+  }
+
+  @override
+  Widget wrapTouchWidget(BuildContext context, Widget child) {
+    final touch = super.wrapTouchWidget(context, child);
+    if (touch is! GestureDetector) return touch;
+    // Keep the library's drag/fling behavior, but handle taps independently.
+    // Its drag-down callback marks even a tap as dragging before onTapUp runs.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapUp: _seekToTappedLine,
+      onTap: () {},
+      onVerticalDragDown: touch.onVerticalDragDown,
+      onVerticalDragStart: touch.onVerticalDragStart,
+      onVerticalDragUpdate: touch.onVerticalDragUpdate,
+      onVerticalDragCancel: touch.onVerticalDragCancel,
+      onVerticalDragEnd: touch.onVerticalDragEnd,
+      child: child,
+    );
+  }
+
+  void _seekToTappedLine(TapUpDetails details) {
+    final lines = controller.lyricNotifier.value?.lines;
+    if (lines == null || showLineRects == null) return;
+    for (final entry in showLineRects!.entries) {
+      // Include half of the line gap, without overlapping adjacent targets.
+      final rect = Rect.fromLTRB(
+        entry.value.left,
+        entry.value.top - style.lineGap / 2,
+        entry.value.right,
+        entry.value.bottom + style.lineGap / 2,
+      );
+      if (!rect.contains(details.localPosition) || entry.key >= lines.length) {
+        continue;
+      }
+      _tapFeedbackTimer?.cancel();
+      setState(() => _tappedIndex = entry.key);
+      // Update immediately, including while paused or after dragging. Do not
+      // wait for the decoder's position stream or the auto-resume delay.
+      controller.stopSelection();
+      controller.setProgress(lines[entry.key].start);
+      updateScrollY(animate: false);
+      controller.notifyEvent(LyricEvent.tapLine, entry.key);
+      _tapFeedbackTimer = Timer(const Duration(milliseconds: 1100), () {
+        _clearTapFeedback(null);
+      });
+      return;
+    }
+  }
+
   @override
   void onLayoutChange(LyricLayout layout) {
     super.onLayoutChange(layout);
@@ -100,7 +172,7 @@ class _BlurredLyricViewState extends State<BlurredLyricView>
                   size.height != lyricSize.height) {
                 lyricSize = size;
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  computeLyricLayout();
+                  if (mounted) computeLyricLayout();
                 });
               }
               if (layout == null) return const SizedBox.shrink();
@@ -122,12 +194,14 @@ class _BlurredLyricViewState extends State<BlurredLyricView>
                           scrollY: scrollY,
                           onAnchorIndexChange: (index) {
                             scheduleMicrotask(() {
+                              if (!mounted) return;
                               controller.selectedIndexNotifier.value = index;
                             });
                           },
                           switchState: switchState,
                           maxBlurSigma: widget.maxBlurSigma,
                           blurStep: widget.blurStep,
+                          tappedIndex: _tappedIndex,
                         ),
                         size: lyricSize,
                       );
@@ -158,10 +232,12 @@ class _BlurredLyricPainter extends LyricPainter {
     required super.style,
     required this.maxBlurSigma,
     required this.blurStep,
+    required this.tappedIndex,
   });
 
   final double maxBlurSigma;
   final double blurStep;
+  final int? tappedIndex;
 
   @override
   void drawLine(
@@ -171,8 +247,21 @@ class _BlurredLyricPainter extends LyricPainter {
     int index,
     bool isInAnchorArea,
   ) {
+    if (index == tappedIndex) {
+      final height = layout.getLineHeight(index == playIndex, index);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(-10, -7, size.width + 20, height + 14),
+          const Radius.circular(12),
+        ),
+        Paint()..color = Colors.white.withValues(alpha: .14),
+      );
+    }
     final distance = (index - playIndex).abs();
-    final shouldStaySharp = distance == 0 || (isSelecting && isInAnchorArea);
+    final shouldStaySharp =
+        distance == 0 ||
+        index == tappedIndex ||
+        (isSelecting && isInAnchorArea);
     if (shouldStaySharp || maxBlurSigma <= 0) {
       super.drawLine(canvas, metric, size, index, isInAnchorArea);
       return;
@@ -195,6 +284,7 @@ class _BlurredLyricPainter extends LyricPainter {
   bool shouldRepaint(covariant _BlurredLyricPainter oldDelegate) {
     return super.shouldRepaint(oldDelegate) ||
         oldDelegate.maxBlurSigma != maxBlurSigma ||
+        oldDelegate.tappedIndex != tappedIndex ||
         oldDelegate.blurStep != blurStep;
   }
 }

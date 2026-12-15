@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -21,27 +23,29 @@ class Artwork extends StatelessWidget {
     final child = imageUrl == null
         ? _Fallback(icon: icon)
         : imageUrl.startsWith('content://')
-            ? _ContentUriImage(
-                uri: imageUrl,
-                size: size,
-                borderRadius: borderRadius,
-                icon: icon,
-              )
-            : Image.network(
-                imageUrl,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) =>
-                    _Fallback(icon: icon),
-                loadingBuilder: (context, child, progress) {
-                  if (progress == null) {
-                    return child;
-                  }
-                  return _ShimmerBox(
-                    size: size,
-                    borderRadius: borderRadius,
-                  );
-                },
-              );
+        ? _ContentUriImage(
+            uri: imageUrl,
+            size: size,
+            borderRadius: borderRadius,
+            icon: icon,
+          )
+        : imageUrl.startsWith('file://')
+        ? Image.file(
+            File.fromUri(Uri.parse(imageUrl)),
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) => _Fallback(icon: icon),
+          )
+        : Image.network(
+            imageUrl,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) => _Fallback(icon: icon),
+            loadingBuilder: (context, child, progress) {
+              if (progress == null) {
+                return child;
+              }
+              return _ShimmerBox(size: size, borderRadius: borderRadius);
+            },
+          );
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
@@ -103,10 +107,9 @@ class _ContentUriImageState extends State<_ContentUriImage> {
         if (mounted) setState(() => _loading = false);
         return;
       }
-      final bytes = await _channel.invokeMethod<Uint8List>(
-        'getAlbumArt',
-        {'albumId': albumId},
-      );
+      final bytes = await _channel.invokeMethod<Uint8List>('getAlbumArt', {
+        'albumId': albumId,
+      });
       if (!mounted || widget.uri != uri) return;
       setState(() {
         _bytes = bytes;

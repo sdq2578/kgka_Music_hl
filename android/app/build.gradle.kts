@@ -3,7 +3,7 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    //id("kotlin-android")
+    id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -21,6 +21,11 @@ fun hasReleaseSigning(): Boolean = keystorePropertiesFile.exists() &&
     !keystoreProperties.getProperty("storePassword").isNullOrBlank() &&
     !keystoreProperties.getProperty("keyAlias").isNullOrBlank() &&
     !keystoreProperties.getProperty("keyPassword").isNullOrBlank()
+
+// A separate installable verification build leaves the upstream app/data intact.
+val lyricsFixBuild = providers.gradleProperty("lyricsFixBuild")
+    .orElse(providers.gradleProperty("LYRICSFIXBUILD"))
+    .orNull == "true"
 
 android {
     namespace = "com.hoilai.mm.music"
@@ -46,6 +51,10 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.hoilai.mm.music"
+        if (lyricsFixBuild) {
+            applicationIdSuffix = ".lyricsfix"
+        }
+        manifestPlaceholders["appLabel"] = "KA Music"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // 不能用 flutter.minSdkVersion（CI 的 Flutter 3.47.1 解析为 24）：
@@ -115,6 +124,7 @@ configurations.all {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // SuperLyricApi（https://github.com/HChenX/SuperLyricApi 3.4）
     // AAR 通过 JitPack 发布。JitPack 是"首次请求时才在服务器端懒构建"，
     // 所以把该依赖标记为 `changing = true`，配合上面的
@@ -127,4 +137,14 @@ dependencies {
 
 flutter {
     source = "../.."
+}
+
+// A failed `flutter pub get` can leave an otherwise buildable APK without any
+// registered plugins. Fail the build instead of shipping a blank startup screen.
+tasks.named("preBuild") {
+    doFirst {
+        check(file("src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java").isFile) {
+            "Flutter plugin registration is missing. Run flutter pub get successfully before building."
+        }
+    }
 }

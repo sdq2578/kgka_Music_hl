@@ -5,6 +5,7 @@ import '../widgets/liquid_glass_ui.dart';
 import '../design_tokens.dart';
 
 import '../../controllers/auth_controller.dart';
+import '../../controllers/aggregate_search_controller.dart';
 import '../../controllers/player_controller.dart';
 import '../../controllers/theme_controller.dart';
 import '../../models/music_models.dart';
@@ -39,7 +40,7 @@ class SearchPage extends StatefulWidget {
 }
 
 /// 搜索平台。
-enum _SearchPlatform { kugou, netease }
+enum _SearchPlatform { all, kugou, netease }
 
 /// 搜索类型。
 enum _SearchType { song, album }
@@ -53,11 +54,18 @@ class _SearchPageState extends State<SearchPage> {
   List<SearchHotCategory> _hotCategories = const [];
   var _hotLoading = true;
   List<String> _suggestions = const [];
+  int _suggestionGeneration = 0;
+  bool _suggestionLoading = false;
+  bool _suggestionFailed = false;
   List<Song> _results = const [];
   List<ArtistAlbum> _albums = const [];
   bool _loading = false;
   bool _searched = false;
-  _SearchPlatform _platform = _SearchPlatform.kugou;
+  _SearchPlatform _platform = _SearchPlatform.all;
+  late final AggregateSearchController _searchController;
+  int _searchGeneration = 0;
+  String _submittedQuery = '';
+  String? _albumError;
   _SearchType _type = _SearchType.song;
 
   // 搜索历史
@@ -67,6 +75,8 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
+    _searchController = AggregateSearchController(widget.api)
+      ..addListener(_onSearchChanged);
     _focusNode.requestFocus();
     _focusNode.addListener(_onFocusChanged);
     _loadHotKeywords();
@@ -80,6 +90,7 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _debounce?.cancel();
     _focusNode.removeListener(_onFocusChanged);
     _controller.dispose();
@@ -113,8 +124,21 @@ class _SearchPageState extends State<SearchPage> {
   void _onTextChanged() {
     setState(() {});
     _debounce?.cancel();
+    final generation = ++_suggestionGeneration;
+    _suggestions = const [];
+    _suggestionFailed = false;
+    _suggestionLoading = false;
     final text = _controller.text.trim();
+    if (_searched && text != _submittedQuery) {
+      _searchGeneration++;
+      _searched = false;
+      _loading = false;
+      _searchController.clear();
+    }
     if (text.isEmpty) {
+      _searchGeneration++;
+      _loading = false;
+      _searchController.clear();
       setState(() {
         _suggestions = const [];
         _results = const [];
@@ -123,63 +147,108 @@ class _SearchPageState extends State<SearchPage> {
       });
       return;
     }
+    if (_controller.value.composing.isValid &&
+        !_controller.value.composing.isCollapsed) {
+      return;
+    }
+    _suggestionLoading = true;
     _debounce = Timer(const Duration(milliseconds: 300), () {
-      _fetchSuggestions(text);
+      _fetchSuggestions(text, generation);
     });
   }
 
-  Future<void> _fetchSuggestions(String keywords) async {
+  Future<void> _fetchSuggestions(String keywords, int generation) async {
     try {
-      final suggestions = await widget.api.searchSuggest(keywords);
-      if (mounted && _controller.text.trim() == keywords) {
+      final suggestions = await widget.api
+          .searchSuggest(keywords)
+          .timeout(const Duration(seconds: 8));
+      if (mounted && generation == _suggestionGeneration && !_searched) {
         setState(() => _suggestions = suggestions);
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted && generation == _suggestionGeneration && !_searched) {
+        setState(() => _suggestionFailed = true);
+      }
+    } finally {
+      if (mounted && generation == _suggestionGeneration && !_searched) {
+        setState(() => _suggestionLoading = false);
+      }
+    }
+  }
+
+  void _onSearchChanged() {
+    if (mounted && _type == _SearchType.song) {
+      setState(() => _results = _searchController.songs);
+    }
   }
 
   Future<void> _search(String keywords) async {
+    keywords = keywords.trim();
     if (keywords.isEmpty) return;
+    _submittedQuery = keywords;
+    _suggestionGeneration++;
+    _suggestionLoading = false;
+    final generation = ++_searchGeneration;
+    final type = _type;
     _focusNode.unfocus();
     _debounce?.cancel();
-    if (_resultsScrollController.hasClients) {
-      _resultsScrollController.jumpTo(0.0);
-    }
+    if (_resultsScrollController.hasClients) _resultsScrollController.jumpTo(0);
+    _searchController.clear();
     setState(() {
-      _loading = true;
+      _loading = type == _SearchType.album;
+      _albumError = null;
+      _albums = const [];
+      _results = const [];
       _suggestions = const [];
       _searched = true;
     });
     try {
-      if (_type == _SearchType.album) {
-        final albums = await widget.api.searchAlbums(keywords);
-        if (mounted) {
-          setState(() {
-            _albums = albums;
-            _results = const [];
-          });
+      if (type == _SearchType.album) {
+        final albums = await widget.api
+            .searchAlbums(keywords)
+            .timeout(const Duration(seconds: 25));
+        if (mounted && generation == _searchGeneration) {
+          setState(() => _albums = albums);
         }
       } else {
-        final songs = _platform == _SearchPlatform.netease
-            ? await widget.api.searchNetEaseSongs(keywords)
-            : await widget.api.searchSongs(keywords);
-        if (mounted) {
-          setState(() {
-            _results = songs;
-            _albums = const [];
-          });
-        }
+        await _searchController.search(
+          keywords,
+          only: switch (_platform) {
+            _SearchPlatform.all => null,
+            _SearchPlatform.kugou => SongSource.kugou,
+            _SearchPlatform.netease => SongSource.netease,
+          },
+        );
       }
-      // 搜索成功后记录历史
+      if (!mounted || generation != _searchGeneration) return;
       await _historyService.add(keywords);
       await _loadSearchHistory();
-    } catch (error) {
-      if (mounted) {
-        setState(() => _results = const []);
+    } catch (_) {
+      if (mounted && generation == _searchGeneration) {
+        setState(() => _albumError = '酷狗专辑接口失败，请重试');
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && generation == _searchGeneration) {
+        setState(() => _loading = false);
+      }
     }
   }
+
+  Widget _sourceStatus() => Wrap(
+    spacing: 8,
+    children: [
+      for (final entry in _searchController.sources.entries)
+        if (entry.value.failed)
+          TextButton(
+            onPressed: entry.value.loading
+                ? null
+                : () => _searchController.retry(entry.key),
+            child: Text(
+              '${entry.key == SongSource.kugou ? '酷狗' : '网易云'}接口暂不可用 · 重试',
+            ),
+          ),
+    ],
+  );
 
   void _onSubmit() {
     final text = _controller.text.trim();
@@ -424,7 +493,8 @@ class _SearchPageState extends State<SearchPage> {
                     style: TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w500,
-                      color: (!_focusNode.hasFocus && _controller.text.isNotEmpty)
+                      color:
+                          (!_focusNode.hasFocus && _controller.text.isNotEmpty)
                           ? Colors.transparent
                           : colorScheme.onSurface,
                     ),
@@ -514,29 +584,29 @@ class _SearchPageState extends State<SearchPage> {
             const SizedBox(width: 4),
           ],
         ),
-      body: AdaptiveContentPadding(
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: AnimatedBuilder(
-                animation: widget.auth,
-                builder: (context, _) => _buildBody(context),
+        body: AdaptiveContentPadding(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: widget.auth,
+                  builder: (context, _) => _buildBody(context),
+                ),
               ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: MediaQuery.paddingOf(context).bottom + 10,
-              child: MiniPlayer(player: widget.player, auth: widget.auth),
-            ),
-            Positioned(
-              right: 20,
-              bottom: MediaQuery.paddingOf(context).bottom + 18,
-              child: ScrollToTopButton(controller: _resultsScrollController),
-            ),
-          ],
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: MediaQuery.paddingOf(context).bottom + 10,
+                child: MiniPlayer(player: widget.player, auth: widget.auth),
+              ),
+              Positioned(
+                right: 20,
+                bottom: MediaQuery.paddingOf(context).bottom + 18,
+                child: ScrollToTopButton(controller: _resultsScrollController),
+              ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -553,6 +623,7 @@ class _SearchPageState extends State<SearchPage> {
           if (_type == _SearchType.song)
             _PlatformSelector(platform: _platform, onChanged: _switchPlatform),
         ],
+        if (_searched && _type == _SearchType.song) _sourceStatus(),
         Expanded(child: _buildContent(context, text)),
       ],
     );
@@ -565,6 +636,14 @@ class _SearchPageState extends State<SearchPage> {
 
     if (_searched && text.isNotEmpty) {
       if (_type == _SearchType.album) {
+        if (_albumError != null) {
+          return Center(
+            child: TextButton(
+              onPressed: () => _search(text),
+              child: Text(_albumError!),
+            ),
+          );
+        }
         return _albums.isEmpty
             ? _EmptyResults(keyword: text)
             : _AlbumResults(
@@ -574,7 +653,11 @@ class _SearchPageState extends State<SearchPage> {
               );
       }
       return _results.isEmpty
-          ? _EmptyResults(keyword: text)
+          ? (_searchController.loading
+                ? const Center(child: CircularProgressIndicator())
+                : _searchController.failed
+                ? const Center(child: Text('部分来源请求失败，请点击上方重试'))
+                : _EmptyResults(keyword: text))
           : _SearchResults(
               songs: _results,
               onPlay: _playSong,
@@ -739,7 +822,22 @@ class _SearchPageState extends State<SearchPage> {
       return _SuggestionList(suggestions: _suggestions, onTap: _onKeywordTap);
     }
 
-    return const SizedBox.shrink();
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        ListTile(
+          leading: const Icon(Icons.search),
+          title: Text('搜索「$text」'),
+          onTap: _onSubmit,
+        ),
+        if (_suggestionLoading)
+          const LinearProgressIndicator()
+        else if (_suggestionFailed)
+          const Text('联想暂不可用，可直接搜索')
+        else
+          const Text('暂无联想词，可直接搜索'),
+      ],
+    );
   }
 }
 
@@ -763,10 +861,7 @@ class _TypeSelector extends StatelessWidget {
             LiquidGlassCapsule(
               isActive: type == t,
               onTap: () => onChanged(t),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 7,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
               child: Text(
                 t == _SearchType.song ? '单曲' : '专辑',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -804,21 +899,20 @@ class _PlatformSelector extends StatelessWidget {
             LiquidGlassCapsule(
               isActive: platform == p,
               onTap: () => onChanged(p),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 7,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
               child: Text(
-                p == _SearchPlatform.kugou ? '酷狗' : '网易云',
+                switch (p) {
+                  _SearchPlatform.all => '全部',
+                  _SearchPlatform.kugou => '酷狗',
+                  _SearchPlatform.netease => '网易云',
+                },
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: platform == p
                       ? (Theme.of(context).brightness == Brightness.dark
-                          ? Colors.white
-                          : colorScheme.primary)
+                            ? Colors.white
+                            : colorScheme.primary)
                       : colorScheme.onSurfaceVariant,
-                  fontWeight: platform == p
-                      ? FontWeight.w800
-                      : FontWeight.w600,
+                  fontWeight: platform == p ? FontWeight.w800 : FontWeight.w600,
                 ),
               ),
             ),
@@ -1084,65 +1178,67 @@ class _CategoryKeywordList extends StatelessWidget {
         physics: const NeverScrollableScrollPhysics(),
         padding: EdgeInsets.zero,
         itemCount: keywords.length,
-      itemBuilder: (context, index) {
-        final item = keywords[index];
-        final rank = index + 1;
-        return InkWell(
-          onTap: () => onTap(item.keyword),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 28,
-                  child: Text(
-                    '$rank',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontWeight: _rankWeight(rank),
-                      color: _rankColor(rank, colorScheme),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    item.keyword,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                if (rank <= 3 && item.reason != null && item.reason!.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _rankColor(
-                        rank,
-                        colorScheme,
-                      ).withValues(alpha: .14),
-                      borderRadius: BorderRadius.circular(AppRadius.xs),
-                    ),
+        itemBuilder: (context, index) {
+          final item = keywords[index];
+          final rank = index + 1;
+          return InkWell(
+            onTap: () => onTap(item.keyword),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 28,
                     child: Text(
-                      '热',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      '$rank',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontWeight: _rankWeight(rank),
                         color: _rankColor(rank, colorScheme),
-                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      item.keyword,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (rank <= 3 &&
+                      item.reason != null &&
+                      item.reason!.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _rankColor(
+                          rank,
+                          colorScheme,
+                        ).withValues(alpha: .14),
+                        borderRadius: BorderRadius.circular(AppRadius.xs),
+                      ),
+                      child: Text(
+                        '热',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: _rankColor(rank, colorScheme),
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-        );
-      },
-    ),
-  );
+          );
+        },
+      ),
+    );
   }
 
   FontWeight _rankWeight(int rank) {
@@ -1241,11 +1337,10 @@ class _AlbumResults extends StatelessWidget {
                     children: [
                       MarqueeText(
                         text: album.name,
-                        style: Theme.of(context).textTheme.titleSmall
-                            ?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 14.5,
-                            ),
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14.5,
+                        ),
                       ),
                       if (subtitle.isNotEmpty) ...[
                         const SizedBox(height: 4),
@@ -1265,10 +1360,7 @@ class _AlbumResults extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: colorScheme.outline,
-                ),
+                Icon(Icons.chevron_right_rounded, color: colorScheme.outline),
               ],
             ),
           ),
@@ -1352,7 +1444,9 @@ class _SearchResults extends StatelessWidget {
                                   decoration: BoxDecoration(
                                     color: Theme.of(context).colorScheme.surface
                                         .withValues(alpha: .88),
-                                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.sm,
+                                    ),
                                   ),
                                   child: Padding(
                                     padding: const EdgeInsets.all(3),
@@ -1383,7 +1477,7 @@ class _SearchResults extends StatelessWidget {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                song.artist,
+                                '${song.artist} · ${song.source == SongSource.netease ? '网易云' : '酷狗'}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodyMedium
@@ -1477,7 +1571,9 @@ class _SearchResults extends StatelessWidget {
                                 color: colorScheme.outlineVariant.withValues(
                                   alpha: .5,
                                 ),
-                                borderRadius: BorderRadius.circular(AppRadius.xs),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.xs,
+                                ),
                               ),
                               child: Text(
                                 song.source == SongSource.netease

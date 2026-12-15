@@ -339,7 +339,7 @@ class SettingsPage extends StatelessWidget {
                     _SettingsDivider(),
                     _SettingsTile(
                       icon: Icons.block_rounded,
-                      title: '后台打断机制',
+                      title: '后台播放与锁屏',
                       subtitle: _audioInterruptionSummary(player),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(
@@ -530,9 +530,9 @@ class SettingsPage extends StatelessWidget {
 
   String _audioInterruptionSummary(PlayerController player) {
     final parts = <String>[];
-    if (!player.audioInterruptionEnabled) parts.add('已阻止打断');
+    parts.add(player.audioInterruptionEnabled ? '提示音时暂停' : '提示音时降音量');
     if (player.autoResumeAfterInterruption) parts.add('自动恢复');
-    return parts.isEmpty ? '未开启' : parts.join(' · ');
+    return parts.join(' · ');
   }
 
   Future<void> _selectDefaultAudioQuality(BuildContext context) async {

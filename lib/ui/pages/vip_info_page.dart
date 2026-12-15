@@ -4,6 +4,7 @@ import '../design_tokens.dart';
 import '../../controllers/auth_controller.dart';
 import '../../models/music_models.dart';
 import '../../services/music_api.dart';
+import '../../services/membership_summary.dart';
 import '../adaptive_layout.dart';
 import '../widgets/toast.dart';
 
@@ -23,45 +24,87 @@ class _VipInfoPageState extends State<VipInfoPage> {
   VipReceiveHistory? _history;
   var _isLoading = true;
   var _isClaiming = false;
-  String? _error;
+  String? _vipError;
+  String? _historyError;
+  int _generation = 0;
+  LoginSession? _session;
 
   @override
   void initState() {
     super.initState();
+    _session = widget.auth.session;
+    widget.auth.addListener(_authChanged);
     _load();
   }
 
+  void _authChanged() {
+    if (identical(_session, widget.auth.session)) return;
+    _session = widget.auth.session;
+    _vip = null;
+    _history = null;
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    widget.auth.removeListener(_authChanged);
+    super.dispose();
+  }
+
   Future<void> _load() async {
+    final generation = ++_generation;
     setState(() {
       _isLoading = true;
-      _error = null;
+      _vipError = null;
+      _historyError = null;
     });
-    try {
-      final results = await Future.wait([
-        widget.api.vipDetail(),
-        widget.api.vipReceiveHistory(),
-      ]);
-      if (!mounted) return;
+    bool current() => mounted && generation == _generation;
+    if (!widget.auth.isLoggedIn) {
       setState(() {
-        _vip = results[0] as UserVipInfo;
-        _history = results[1] as VipReceiveHistory;
+        _vip = null;
+        _history = null;
         _isLoading = false;
+        _vipError = '请登录后查看会员权益';
       });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isLoading = false;
-        _error = e.toString();
-      });
+      return;
     }
+    await Future.wait([
+      () async {
+        try {
+          final vip = await widget.api.vipDetail().timeout(
+            const Duration(seconds: 25),
+          );
+          if (current()) setState(() => _vip = vip);
+        } catch (_) {
+          if (current()) {
+            setState(
+              () => _vipError = '会员信息刷新失败${_vip == null ? '' : '，显示上次结果'}',
+            );
+          }
+        }
+      }(),
+      () async {
+        try {
+          final history = await widget.api.vipReceiveHistory().timeout(
+            const Duration(seconds: 25),
+          );
+          if (current()) setState(() => _history = history);
+        } catch (_) {
+          if (current()) setState(() => _historyError = '福利记录刷新失败，请重试');
+        }
+      }(),
+    ]);
+    if (current()) setState(() => _isLoading = false);
   }
 
   Future<void> _claimDailyVip() async {
-    if (_isClaiming) return;
+    if (_isClaiming || !widget.auth.isLoggedIn) return;
+    final session = widget.auth.session;
     setState(() => _isClaiming = true);
     try {
       final result = await widget.api.dailyVip();
-      if (!mounted) return;
+      if (!mounted || !identical(session, widget.auth.session)) return;
       if (result.status == 1) {
         Toast.success('领取成功，快去体验 VIP 特权吧');
       } else {
@@ -122,69 +165,44 @@ class _VipInfoPageState extends State<VipInfoPage> {
       body: AdaptiveContentPadding(
         child: _isLoading
             ? const Center(child: CircularProgressIndicator(strokeWidth: 2.4))
-            : _error != null
-                ? _buildError(context)
-                : RefreshIndicator(
-                    onRefresh: _load,
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                      children: [
-                        _VipStatusCard(vip: _vip),
-                        const SizedBox(height: 16),
-                        _DailyVipCard(
-                          isClaiming: _isClaiming,
-                          claimedToday: _isClaimedToday(_history),
-                          onClaim: _claimDailyVip,
-                        ),
-                        if ((_vip?.busiVip.isNotEmpty ?? false)) ...[
-                          const SizedBox(height: 24),
-                          const _SectionTitle('业务线 VIP'),
-                          const SizedBox(height: 8),
-                          ..._vip!.busiVip.map(
-                            (info) => _BusiVipTile(info: info),
-                          ),
-                        ],
-                        if ((_history?.items.isNotEmpty ?? false)) ...[
-                          const SizedBox(height: 24),
-                          const _SectionTitle('本月领取记录'),
-                          const SizedBox(height: 4),
-                          _VipCalendar(
-                            year: _calendarYear,
-                            month: _calendarMonth,
-                            claimedDays: _claimedDays,
-                          ),
-                        ],
-                      ],
+            : RefreshIndicator(
+                onRefresh: _load,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                  children: [
+                    if (_vipError != null || _historyError != null)
+                      TextButton(
+                        onPressed: _load,
+                        child: Text([?_vipError, ?_historyError].join('；')),
+                      ),
+                    _VipStatusCard(vip: _vip),
+                    const SizedBox(height: 16),
+                    _DailyVipCard(
+                      isClaiming: _isClaiming,
+                      claimedToday: _history == null || _historyError != null
+                          ? null
+                          : _isClaimedToday(_history),
+                      onClaim: _claimDailyVip,
                     ),
-                  ),
-      ),
-    );
-  }
-
-  Widget _buildError(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.cloud_off_rounded,
-            size: 56,
-            color: colorScheme.onSurfaceVariant.withValues(alpha: .5),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            '加载失败：$_error',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: colorScheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _load,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('重试'),
-          ),
-        ],
+                    if ((_vip?.busiVip.isNotEmpty ?? false)) ...[
+                      const SizedBox(height: 24),
+                      const _SectionTitle('会员类型与有效期'),
+                      const SizedBox(height: 8),
+                      ..._vip!.busiVip.map((info) => _BusiVipTile(info: info)),
+                    ],
+                    if ((_history?.items.isNotEmpty ?? false)) ...[
+                      const SizedBox(height: 24),
+                      const _SectionTitle('本月领取记录'),
+                      const SizedBox(height: 4),
+                      _VipCalendar(
+                        year: _calendarYear,
+                        month: _calendarMonth,
+                        claimedDays: _claimedDays,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
       ),
     );
   }
@@ -199,7 +217,7 @@ class _VipStatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final isVip = vip?.isVipActive ?? false;
+    final isVip = vip != null && hasMembership(vip!);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -228,7 +246,11 @@ class _VipStatusCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isVip ? 'VIP 会员已开通' : '暂未开通 VIP',
+                  vip == null
+                      ? '会员状态待查询'
+                      : isVip
+                      ? '当前有会员权益'
+                      : '未查询到有效会员权益',
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w900,
                     color: isVip ? Colors.white : colorScheme.onSurface,
@@ -253,13 +275,18 @@ class _VipStatusCard extends StatelessWidget {
   }
 
   String _statusText(bool isVip) {
-    if (!isVip) return '开通后可享受高品质音乐与更多特权';
-    final tags = <String>[];
-    if (vip?.isSuperVip == true) tags.add('超级 VIP');
-    if (vip?.isConceptVip == true) tags.add('概念版 VIP');
-    if (tags.isEmpty) tags.add('VIP');
-    final typeText = vip?.vipType != null ? '类型 ${vip!.vipType}' : null;
-    return [tags.join(' · '), ?typeText].join(' · ');
+    if (vip == null) return '请刷新查询';
+    final info = vip!;
+    final lines = <String>[
+      '${info.isSuperVip ? '酷狗超级 VIP' : '酷狗音乐 VIP'}：${membershipActive(info.isVipActive || info.isSuperVip, info.vipEndTime) ? '已开通' : '未开通或已到期'}',
+      if (info.isVipActive || info.isSuperVip)
+        membershipValidity(info.vipEndTime),
+      if (info.isConceptVip &&
+          !info.busiVip.any((b) => membershipName(b) == '酷狗概念版会员'))
+        '酷狗概念版会员：已开通 · 有效期未提供',
+      '各类权益单独计算，今日领取记录不代表全部 VIP 歌曲均可播放。',
+    ];
+    return lines.join('\n');
   }
 }
 
@@ -272,7 +299,7 @@ class _DailyVipCard extends StatelessWidget {
   });
 
   final bool isClaiming;
-  final bool claimedToday;
+  final bool? claimedToday;
   final VoidCallback onClaim;
 
   @override
@@ -286,7 +313,11 @@ class _DailyVipCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.card_giftcard_rounded, color: colorScheme.primary, size: 32),
+          Icon(
+            Icons.card_giftcard_rounded,
+            color: colorScheme.primary,
+            size: 32,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -294,13 +325,17 @@ class _DailyVipCard extends StatelessWidget {
               children: [
                 Text(
                   '每日 VIP 福利',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  claimedToday ? '今日福利已领取，明天再来吧' : '每天可领取一次体验 VIP',
+                  claimedToday == null
+                      ? '今日领取状态未查询到'
+                      : claimedToday!
+                      ? '今日福利已领取，权益以平台返回为准'
+                      : '今日记录中暂无领取成功记录',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -310,13 +345,19 @@ class _DailyVipCard extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           FilledButton(
-            onPressed: isClaiming || claimedToday ? null : onClaim,
+            onPressed: isClaiming || claimedToday != false ? null : onClaim,
             child: isClaiming
                 ? const SizedBox.square(
                     dimension: 18,
                     child: CircularProgressIndicator(strokeWidth: 2.2),
                   )
-                : Text(claimedToday ? '今日已领取' : '领取'),
+                : Text(
+                    claimedToday == null
+                        ? '待查询'
+                        : claimedToday!
+                        ? '今日已领取'
+                        : '领取',
+                  ),
           ),
         ],
       ),
@@ -333,9 +374,9 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       title,
-      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-        fontWeight: FontWeight.w900,
-      ),
+      style: Theme.of(
+        context,
+      ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
     );
   }
 }
@@ -359,10 +400,10 @@ class _BusiVipTile extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            info.isVip
-                ? Icons.verified_rounded
-                : Icons.verified_outlined,
-            color: info.isVip ? colorScheme.primary : colorScheme.onSurfaceVariant,
+            info.isVip ? Icons.verified_rounded : Icons.verified_outlined,
+            color: info.isVip
+                ? colorScheme.primary
+                : colorScheme.onSurfaceVariant,
             size: 22,
           ),
           const SizedBox(width: 12),
@@ -371,26 +412,27 @@ class _BusiVipTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  info.busiType ?? '未知业务',
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
+                  membershipName(info),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  membershipValidity(info.vipEndTime),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
                   ),
                 ),
-                if (info.productType case final product?)
-                  Text(
-                    '产品：$product',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
               ],
             ),
           ),
           Text(
-            info.isVip ? '已开通' : '未开通',
+            membershipActive(info.isVip, info.vipEndTime) ? '已开通' : '未开通或已到期',
             style: TextStyle(
               fontSize: 13,
-              color: info.isVip ? colorScheme.primary : colorScheme.onSurfaceVariant,
+              color: info.isVip
+                  ? colorScheme.primary
+                  : colorScheme.onSurfaceVariant,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -418,7 +460,10 @@ class _VipCalendar extends StatelessWidget {
     final firstWeekday = DateTime(year, month, 1).weekday;
     final daysInMonth = DateTime(year, month + 1, 0).day;
     final leading = List<int>.filled(firstWeekday - 1, 0);
-    final cells = <int>[...leading, ...List.generate(daysInMonth, (i) => i + 1)];
+    final cells = <int>[
+      ...leading,
+      ...List.generate(daysInMonth, (i) => i + 1),
+    ];
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
       decoration: BoxDecoration(
@@ -431,9 +476,9 @@ class _VipCalendar extends StatelessWidget {
           Text(
             '$year 年 $month 月',
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w800,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 10),
           GridView.count(

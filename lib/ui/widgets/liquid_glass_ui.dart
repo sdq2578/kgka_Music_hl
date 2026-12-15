@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../design_tokens.dart';
+import 'app_background.dart';
 
 /// 全局流体极光氛围底层背景（iOS 26 Ambient Mesh Background）。
 /// 采用全屏平滑弥散光晕，消除任何高度截断与局部断层。
@@ -17,6 +18,8 @@ class LiquidGlassBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // React immediately, without waiting for AnimatedTheme's color transition.
+    if (AppBackground.isActiveOf(context)) return child;
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 

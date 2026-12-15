@@ -56,6 +56,45 @@ class _LocalSongsPageState extends State<LocalSongsPage> {
     }
   }
 
+  void _showSkippedFiles() {
+    final files = widget.localMusic.skippedFiles;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.65,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: Text('已跳过 ${files.length} 个加密音频文件',
+                    style: Theme.of(context).textTheme.titleMedium),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20),
+                child: Text('文件仍保留在手机里。请使用来源软件播放，或换用普通 MP3、FLAC 等音频后重新扫描；修改后缀无效。'),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: files.length,
+                  itemBuilder: (context, index) => ListTile(
+                    leading: const Icon(Icons.lock_outline_rounded),
+                    title: Text(files[index].fileName),
+                    subtitle: Text('${files[index].provider} · .${files[index].extension}\n${files[index].path}'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   /// 打开「扫描目录设置」：勾选/取消勾选文件夹以排除录音等目录。
   void _showFolderFilterSheet() {
     showModalBottomSheet<void>(
@@ -244,7 +283,13 @@ class _LocalSongsPageState extends State<LocalSongsPage> {
                     tooltip: '重新扫描',
                     onPressed: () async {
                       await widget.localMusic.scanLocalMusic();
-                      Toast.success('扫描完成');
+                      if (!mounted) return;
+                      final error = widget.localMusic.scanError;
+                      if (error != null) {
+                        Toast.error(error);
+                      } else {
+                        Toast.success('扫描完成，共 ${widget.localMusic.songs.length} 首');
+                      }
                     },
                     icon: const Icon(Icons.refresh_rounded),
                   ),
@@ -294,6 +339,20 @@ class _LocalSongsPageState extends State<LocalSongsPage> {
 
             return Column(
               children: [
+                if (widget.localMusic.scanError != null)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(widget.localMusic.scanError!,
+                        style: TextStyle(color: colorScheme.error)),
+                  ),
+                if (widget.localMusic.skippedFiles.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.lock_outline_rounded),
+                    title: Text('已跳过 ${widget.localMusic.skippedFiles.length} 个加密音频文件'),
+                    subtitle: const Text('当前不支持这类格式，点击查看文件和原因'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _showSkippedFiles,
+                  ),
                 // 歌曲数显示
                 if (allSongs.isNotEmpty)
                   Padding(
@@ -420,8 +479,11 @@ class _LocalSongsPageState extends State<LocalSongsPage> {
                                       color: isCurrent ? colorScheme.primary.withValues(alpha: .7) : colorScheme.onSurfaceVariant,
                                     ),
                                   ),
-                                  onTap: () {
-                                    widget.player.playSong(song, queue: filteredSongs);
+                                  onTap: () async {
+                                    await widget.player.playSong(song, queue: filteredSongs);
+                                    if (!mounted || widget.player.currentSong?.hash != song.hash) return;
+                                    final error = widget.player.errorMessage;
+                                    if (error != null) Toast.error(error);
                                   },
                                 );
                               },

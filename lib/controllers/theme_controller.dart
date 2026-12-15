@@ -69,12 +69,14 @@ class ThemeController extends ChangeNotifier {
   Color get seedColor => _seedColor;
   ThemeMode get themeMode => _themeMode;
   String get themeModeLabel => switch (_themeMode) {
-        ThemeMode.system => '跟随系统',
-        ThemeMode.light => '浅色模式',
-        ThemeMode.dark => '深色模式',
-      };
+    ThemeMode.system => '跟随系统',
+    ThemeMode.light => '浅色模式',
+    ThemeMode.dark => '深色模式',
+  };
   bool get backgroundEnabled => _backgroundEnabled;
   String? get backgroundImagePath => _backgroundImagePath;
+  bool get hasBackgroundImage =>
+      _backgroundEnabled && _backgroundImagePath != null;
   double get backgroundOpacity => _backgroundOpacity;
   bool get landscapeEnabled => _landscapeEnabled;
   bool get carModeEnabled => _carModeEnabled;
@@ -124,12 +126,6 @@ class ThemeController extends ChangeNotifier {
     }
     applyOrientations(AdaptiveLayout.isTabletByPlatform());
     notifyListeners();
-
-    // 预缓存自定义背景图，避免页面切换时出现纯色闪烁
-    if (_backgroundEnabled && _backgroundImagePath != null) {
-      final provider = FileImage(File(_backgroundImagePath!));
-      provider.resolve(ImageConfiguration.empty);
-    }
   }
 
   /// 设置全局外观模式（跟随系统/浅色/深色）。
@@ -246,20 +242,31 @@ class ThemeController extends ChangeNotifier {
     );
     if (xFile == null) return false;
 
-    final sourceFile = File(xFile.path);
+    return importBackgroundImage(xFile.path);
+  }
+
+  /// Save a fresh file for each selection so FileImage never reuses old pixels.
+  Future<bool> importBackgroundImage(String path) async {
+    final sourceFile = File(path);
     if (!await sourceFile.exists()) return false;
 
     // 复制到应用文档目录，避免临时文件被系统清理
     final docsDir = await getApplicationDocumentsDirectory();
-    final ext = xFile.path.contains('.') 
-        ? xFile.path.substring(xFile.path.lastIndexOf('.')) 
-        : '.jpg';
-    final permanentPath = '${docsDir.path}/bg_custom$ext';
+    final oldPath = _backgroundImagePath;
+    final backgrounds = await Directory(
+      '${docsDir.path}/backgrounds',
+    ).create(recursive: true);
+    final directory = await backgrounds.createTemp('custom_');
+    final permanentPath = '${directory.path}/image';
     await sourceFile.copy(permanentPath);
-
-    await setBackgroundImagePath(permanentPath);
-    if (!_backgroundEnabled) {
-      await setBackgroundEnabled(true);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_bgImagePathKey, permanentPath);
+    await prefs.setBool(_bgEnabledKey, true);
+    _backgroundImagePath = permanentPath;
+    _backgroundEnabled = true;
+    notifyListeners();
+    if (oldPath != null && oldPath != permanentPath) {
+      await FileImage(File(oldPath)).evict();
     }
     return true;
   }

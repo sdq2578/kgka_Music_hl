@@ -2,6 +2,7 @@ package com.hoilai.mm.music
 
 import android.Manifest
 import android.app.DownloadManager
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.ContentUris
 import android.content.Context
@@ -13,10 +14,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
 import android.media.audiofx.BassBoost
+import android.media.AudioManager
 import android.media.audiofx.Equalizer
 import android.media.audiofx.DynamicsProcessing
 import android.view.WindowManager
@@ -33,6 +36,32 @@ import com.hchen.superlyricapi.SuperLyricWord
 import java.io.File
 
 class MainActivity : AudioServiceActivity() {
+    private val playbackReturnTracker = PlaybackReturnTracker()
+
+    private fun playbackScreenAvailable(): Boolean =
+        getSystemService(PowerManager::class.java).isInteractive &&
+            !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    override fun onUserLeaveHint() {
+        playbackReturnTracker.onUserLeaveHint()
+        super.onUserLeaveHint()
+    }
+
+    override fun onPause() {
+        playbackReturnTracker.onPause()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        playbackReturnTracker.onStop(playbackScreenAvailable())
+        super.onStop()
+    }
+
+    override fun onResume() {
+        playbackReturnTracker.onResume()
+        super.onResume()
+    }
+
     private val updateDownloads = mutableMapOf<Long, String>()
     private var downloadReceiverRegistered = false
     private var lyricsStateReceiverRegistered = false
@@ -87,6 +116,40 @@ class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kgka_music_hl/playback_app_return")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "consumeReturn") {
+                    result.success(playbackReturnTracker.consumeReturn(
+                        screenAvailable = playbackScreenAvailable(),
+                        hasWindowFocus = hasWindowFocus(),
+                        normalAudioMode = getSystemService(AudioManager::class.java).mode == AudioManager.MODE_NORMAL,
+                    ))
+                } else {
+                    result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kgka_music_hl/playback_notification")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "openSettings") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                try {
+                    val manager = getSystemService(android.app.NotificationManager::class.java)
+                    val channelId = "kgka_music_hl.playback"
+                    val hasChannel = manager.getNotificationChannel(channelId) != null
+                    val intent = Intent(if (hasChannel) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+                        else Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    if (hasChannel) intent.putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+                    startActivity(intent)
+                    result.success(null)
+                } catch (error: Exception) {
+                    result.error("notification_settings", error.message, null)
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kgka_music_hl/screen")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -138,6 +201,11 @@ class MainActivity : AudioServiceActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kgka_music_hl/audio_effects")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "configureEffects" -> {
+                        runCatching { configureEffects(call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()) }
+                            .onSuccess { result.success(it) }
+                            .onFailure { sceneProcessor.release(); result.error("effects_failed", it.message, null) }
+                    }
                     "getEqualizerConfig" -> {
                         val audioSessionId = call.argument<Int>("audioSessionId")
                         runCatching {
@@ -232,20 +300,6 @@ class MainActivity : AudioServiceActivity() {
                             result.success(bytes)
                         }.onFailure { error ->
                             result.error("album_art_failed", error.message, null)
-                        }
-                    }
-                    "getEmbeddedLyrics" -> {
-                        val filePath = call.argument<String>("filePath")
-                        if (filePath.isNullOrEmpty()) {
-                            result.success(null)
-                            return@setMethodCallHandler
-                        }
-                        runCatching {
-                            getEmbeddedLyrics(filePath)
-                        }.onSuccess { lyrics ->
-                            result.success(lyrics)
-                        }.onFailure { error ->
-                            result.error("lyrics_failed", error.message, null)
                         }
                     }
                     else -> result.notImplemented()
@@ -761,6 +815,30 @@ class MainActivity : AudioServiceActivity() {
         lyricsStateReceiverRegistered = true
     }
 
+    private val sceneProcessor = AudioSceneProcessor()
+
+    private fun configureEffects(args: Map<*, *>): Map<String, Any> {
+        val session = (args["audioSessionId"] as? Number)?.toInt()
+        val eq = args["equalizerEnabled"] == true
+        val levels = (args["levels"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+        val centers = (args["centers"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+        val bass = args["bassEnabled"] == true
+        val strength = (args["bassStrength"] as? Number)?.toDouble() ?: 0.0
+        val dynamics = args["dynamics"] as? String ?: "none"
+        val intensity = (args["intensity"] as? Number)?.toDouble() ?: 1.0
+        releaseEqualizer()
+        releaseBassBoost()
+        releaseDynamicsProcessing()
+        val supported = sceneProcessor.configure(session, eq, levels, centers, bass, strength, dynamics, intensity)
+        if (supported) return mapOf("supported" to true, "dynamicsSupported" to true, "legacy" to false)
+        // Older/unsupported devices retain frequency-mapped EQ without claiming compression.
+        val maximum = maxOf(0, levels.maxOrNull() ?: 0) + (if (bass) 600 else 0)
+        val attenuated = levels.map { it - maximum }
+        val eqOk = runCatching { configureEqualizer(session, eq, attenuated) }.getOrDefault(false)
+        val bassOk = runCatching { configureBassBoost(session, bass, (strength * 1000).toInt()) }.getOrDefault(false)
+        return mapOf("supported" to (eqOk && bassOk), "dynamicsSupported" to false, "legacy" to true)
+    }
+
     private fun equalizerConfig(audioSessionId: Int?): Map<String, Any>? {
         if (audioSessionId == null || audioSessionId <= 0) {
             return null
@@ -1043,20 +1121,9 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
-    private fun getEmbeddedLyrics(filePath: String): String? {
-        return try {
-            val retriever = android.media.MediaMetadataRetriever()
-            retriever.setDataSource(filePath)
-            // METADATA_KEY_LYRICS = 26，API 29+ 才有常量名，直接用数字 key 兼容旧版本
-            val lyrics = retriever.extractMetadata(26)
-            retriever.release()
-            lyrics
-        } catch (e: Exception) {
-            null
-        }
-    }
-
     override fun onDestroy() {
+        sceneProcessor.release()
+        releaseDynamicsProcessing()
         releaseEqualizer()
         releaseBassBoost()
         if (superLyricRegistered) {

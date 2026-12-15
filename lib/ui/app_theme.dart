@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/services.dart';
 import 'design_tokens.dart';
+import 'widgets/background_page_transitions.dart';
 
 class AppTheme {
   static const blue = Color(0xFF1478FF);
@@ -51,6 +53,17 @@ class AppTheme {
 
     return ThemeData(
       useMaterial3: true,
+      pageTransitionsTheme: transparentBackground
+          ? const PageTransitionsTheme(
+              builders: {
+                TargetPlatform.android: BackgroundPageTransitionsBuilder(),
+                TargetPlatform.windows: BackgroundPageTransitionsBuilder(),
+                TargetPlatform.linux: BackgroundPageTransitionsBuilder(),
+                TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+                TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+              },
+            )
+          : const PageTransitionsTheme(),
       colorScheme: scheme,
       scaffoldBackgroundColor: transparentBackground
           ? Colors.transparent

@@ -49,6 +49,11 @@ app.*.map.json
 *.jks
 key.properties
 
+# 构建产物
+*.apk
+*.aab
+*.ipa
+
 .ace-tool/
 
 # SeekClaw

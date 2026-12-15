@@ -130,8 +130,10 @@ class UserProfile {
     );
   }
 
-  Map<String, dynamic> toCache() =>
-      {'nickname': nickname, 'avatarUrl': avatarUrl};
+  Map<String, dynamic> toCache() => {
+    'nickname': nickname,
+    'avatarUrl': avatarUrl,
+  };
 
   factory UserProfile.fromCache(Map<String, dynamic> json) {
     return UserProfile(
@@ -258,6 +260,9 @@ class PlaylistSummary {
 
   /// Album id for collected albums from `/user/playlist`
   final String? musiclibId;
+
+  PlaylistSummary withSongCount(int count) =>
+      PlaylistSummary.fromCache({...toCache(), 'songCount': count});
 
   bool get isLikedPlaylist => isDefault == 2 || title.trim() == '我喜欢';
 
@@ -423,8 +428,10 @@ class PlaylistSummary {
 enum SongSource {
   /// 酷狗音乐（默认）
   kugou,
+
   /// 网易云音乐
   netease,
+
   /// 本地音乐
   local,
 }
@@ -544,18 +551,13 @@ class Song {
     final author = asString(json['author_name']) ?? '未知艺人';
     return Song(
       id: audioId ?? hash,
-      title:
-          asString(json['songname']) ??
-          asString(json['filename']) ??
-          '未知歌曲',
+      title: asString(json['songname']) ?? asString(json['filename']) ?? '未知歌曲',
       artist: author,
       hash: hash,
       albumId: asString(json['album_id']),
       albumAudioId: asString(json['album_audio_id']),
       albumName: asString(json['album_name']),
-      coverUrl: normalizeImageUrl(
-        asString(json['album_sizable_cover']),
-      ),
+      coverUrl: normalizeImageUrl(asString(json['album_sizable_cover'])),
       duration: durationFromMilliseconds(json['timelength']),
       artists: parseArtists(json, fallbackName: author),
     );
@@ -652,6 +654,7 @@ class Song {
           asString(albumMap?['album_name']) ?? asString(json['album_name']),
       coverUrl: normalizeImageUrl(
         asString(json['cover']) ??
+            asString(asMap(json['trans_param'])['union_cover']) ??
             asString(albumMap?['sizable_cover']) ??
             asString(albumMap?['cover']),
       ),
@@ -791,24 +794,20 @@ class Song {
   }
 
   Map<String, dynamic> toCache() => {
-        'id': id,
-        'title': title,
-        'artist': artist,
-        'hash': hash,
-        'albumId': albumId,
-        'albumAudioId': albumAudioId,
-        'albumName': albumName,
-        'coverUrl': coverUrl,
-        'durationMs': duration?.inMilliseconds,
-        'artists': artists
-            .map((a) => {
-                  'id': a.id,
-                  'name': a.name,
-                  'avatarUrl': a.avatarUrl,
-                })
-            .toList(),
-        if (isCloudDrive) 'isCloudDrive': true,
-      };
+    'id': id,
+    'title': title,
+    'artist': artist,
+    'hash': hash,
+    'albumId': albumId,
+    'albumAudioId': albumAudioId,
+    'albumName': albumName,
+    'coverUrl': coverUrl,
+    'durationMs': duration?.inMilliseconds,
+    'artists': artists
+        .map((a) => {'id': a.id, 'name': a.name, 'avatarUrl': a.avatarUrl})
+        .toList(),
+    if (isCloudDrive) 'isCloudDrive': true,
+  };
 
   factory Song.fromCache(Map<String, dynamic> json) {
     return Song(
@@ -823,11 +822,13 @@ class Song {
       duration: durationFromMilliseconds(json['durationMs']),
       artists: asList(json['artists'])
           .whereType<Map<String, dynamic>>()
-          .map((a) => ArtistRef(
-                id: asString(a['id']) ?? '',
-                name: asString(a['name']) ?? '',
-                avatarUrl: asString(a['avatarUrl']),
-              ))
+          .map(
+            (a) => ArtistRef(
+              id: asString(a['id']) ?? '',
+              name: asString(a['name']) ?? '',
+              avatarUrl: asString(a['avatarUrl']),
+            ),
+          )
           .where((artist) => artist.name.isNotEmpty)
           .toList(),
       isCloudDrive: json['isCloudDrive'] == true,
@@ -1014,9 +1015,7 @@ String stripArtistNamePrefix(String title, String artistName) {
     names.map(RegExp.escape).join(r'\s*[/、&_,，–—-]?\s*'),
   ];
   for (final candidate in candidates) {
-    final match = RegExp(
-      '^$candidate\\s*[-–—]\\s*',
-    ).firstMatch(title);
+    final match = RegExp('^$candidate\\s*[-–—]\\s*').firstMatch(title);
     if (match != null && match.end < title.length) {
       return title.substring(match.end);
     }
@@ -1137,7 +1136,13 @@ List<ArtistRef> parseArtists(
     );
   }
 
-  for (final key in const ['singerinfo', 'authors', 'author', 'singers', 'Singers']) {
+  for (final key in const [
+    'singerinfo',
+    'authors',
+    'author',
+    'singers',
+    'Singers',
+  ]) {
     final value = json[key];
     if (value is List) {
       for (final item in value.whereType<Map<String, dynamic>>()) {
@@ -1189,11 +1194,11 @@ class DailyRecommend {
   }
 
   Map<String, dynamic> toCache() => {
-        'title': title,
-        'subtitle': subtitle,
-        'coverUrl': coverUrl,
-        'songs': songs.map((s) => s.toCache()).toList(),
-      };
+    'title': title,
+    'subtitle': subtitle,
+    'coverUrl': coverUrl,
+    'songs': songs.map((s) => s.toCache()).toList(),
+  };
 
   factory DailyRecommend.fromCache(Map<String, dynamic> json) {
     return DailyRecommend(
@@ -1251,14 +1256,14 @@ class AlbumShopItem {
   }
 
   Map<String, dynamic> toCache() => {
-        'albumName': albumName,
-        'singerName': singerName,
-        'mediaId': mediaId,
-        'topicId': topicId,
-        'pic': pic,
-        'price': price,
-        'buyNum': buyNum,
-      };
+    'albumName': albumName,
+    'singerName': singerName,
+    'mediaId': mediaId,
+    'topicId': topicId,
+    'pic': pic,
+    'price': price,
+    'buyNum': buyNum,
+  };
 
   factory AlbumShopItem.fromCache(Map<String, dynamic> json) {
     return AlbumShopItem(
@@ -1333,13 +1338,13 @@ class LyricLine {
   }
 
   Map<String, dynamic> toCache() => {
-        'timeMs': time.inMilliseconds,
-        'text': text,
-        'durationMs': duration?.inMilliseconds,
-        'translation': translation,
-        'romanization': romanization,
-        'words': words.map((w) => w.toCache()).toList(),
-      };
+    'timeMs': time.inMilliseconds,
+    'text': text,
+    'durationMs': duration?.inMilliseconds,
+    'translation': translation,
+    'romanization': romanization,
+    'words': words.map((w) => w.toCache()).toList(),
+  };
 
   factory LyricLine.fromCache(Map<String, dynamic> json) {
     return LyricLine(
@@ -1368,16 +1373,17 @@ class LyricWord {
   final String text;
 
   Map<String, dynamic> toCache() => {
-        'timeMs': time.inMilliseconds,
-        'durationMs': duration.inMilliseconds,
-        'text': text,
-      };
+    'timeMs': time.inMilliseconds,
+    'durationMs': duration.inMilliseconds,
+    'text': text,
+  };
 
   factory LyricWord.fromCache(Map<String, dynamic> json) {
     return LyricWord(
       time: Duration(milliseconds: asInt(json['timeMs']) ?? 0),
       duration: Duration(milliseconds: asInt(json['durationMs']) ?? 0),
-      text: asString(json['text']) ?? '',
+      // Spaces may be timed KRC words; trimming them changes cached lyrics.
+      text: json['text']?.toString() ?? '',
     );
   }
 }
@@ -1914,7 +1920,9 @@ class CloudDriveSongMeta {
 
   factory CloudDriveSongMeta.fromJson(Map<String, dynamic> json) {
     final albumInfo = asMap(json['album_info']);
-    final authorsRaw = asList(json['authors']).whereType<Map<String, dynamic>>();
+    final authorsRaw = asList(
+      json['authors'],
+    ).whereType<Map<String, dynamic>>();
     final artists = authorsRaw
         .map(
           (item) => ArtistRef(
@@ -1938,11 +1946,13 @@ class CloudDriveSongMeta {
 
     // 云盘歌曲的 name 字段通常是上传时的文件名（如 "xxx.mp3"），这里移除后缀。
     final ext = asString(json['ext']);
-    final rawName = asString(json['name']) ?? asString(json['audio_name']) ?? '';
+    final rawName =
+        asString(json['name']) ?? asString(json['audio_name']) ?? '';
     final cleanName = _stripCloudFileExtension(rawName, ext);
 
     final song = Song(
-      id: asString(json['audio_id']) ??
+      id:
+          asString(json['audio_id']) ??
           asString(json['album_audio_id']) ??
           asString(json['hash']) ??
           '',
@@ -1988,8 +1998,10 @@ String _stripCloudFileExtension(String name, String? ext) {
   }
 
   // 兜底：移除常见音频文件后缀
-  final match = RegExp(r'\.(mp3|flac|ape|wav|aac|m4a|ogg|wma|opus)$', caseSensitive: false)
-      .firstMatch(result);
+  final match = RegExp(
+    r'\.(mp3|flac|ape|wav|aac|m4a|ogg|wma|opus)$',
+    caseSensitive: false,
+  ).firstMatch(result);
   if (match != null) {
     result = result.substring(0, match.start);
   }
@@ -2079,17 +2091,43 @@ class NetEaseAlbum {
   }
 }
 
-/// 网易云 / QQ 音乐歌单分享链接解析结果（/playlist/external/parse）。
+class ExternalPlaylistTrack {
+  const ExternalPlaylistTrack({
+    required this.title,
+    this.artist = '',
+    this.duration,
+    this.originalTitle,
+    this.albumName,
+  });
+
+  final String title;
+  final String artist;
+  final Duration? duration;
+  // QQ's `name` omits version labels; `title` retains Live/Remix etc.
+  final String? originalTitle;
+  final String? albumName;
+  String get displayName => artist.isEmpty ? title : '$artist - $title';
+}
+
+/// 网易云 / QQ 音乐歌单分享链接解析结果。
 class ExternalPlaylistParseResult {
   const ExternalPlaylistParseResult({
     required this.sourcePlatform,
     required this.playlistName,
     required this.songNames,
+    this.tracks = const [],
+    this.totalSongCount,
   });
 
   final String sourcePlatform;
   final String playlistName;
   final List<String> songNames;
+  final List<ExternalPlaylistTrack> tracks;
+  final int? totalSongCount;
+
+  List<ExternalPlaylistTrack> get importTracks => tracks.isNotEmpty
+      ? tracks
+      : songNames.map((name) => ExternalPlaylistTrack(title: name)).toList();
 
   factory ExternalPlaylistParseResult.fromJson(Map<String, dynamic> json) {
     return ExternalPlaylistParseResult(
@@ -2139,8 +2177,7 @@ class ArtistAlbum {
             asString(json['sizable_cover']) ??
             asString(json['img']),
       ),
-      authorName:
-          asString(json['author_name']) ?? asString(json['singer']),
+      authorName: asString(json['author_name']) ?? asString(json['singer']),
       publishDate:
           asString(json['publish_date']) ?? asString(json['publish_time']),
       intro: asString(json['intro']),
@@ -2184,6 +2221,7 @@ class UserVipInfo {
     this.userId,
     this.isVip = 0,
     this.vipType,
+    this.vipEndTime,
     this.busiVip = const [],
     this.isSuperVip = false,
     this.isConceptVip = false,
@@ -2192,6 +2230,7 @@ class UserVipInfo {
   final String? userId;
   final int isVip;
   final int? vipType;
+  final String? vipEndTime;
   final List<BusiVipInfo> busiVip;
   final bool isSuperVip;
   final bool isConceptVip;
@@ -2203,12 +2242,13 @@ class UserVipInfo {
       userId: asString(json['userid']),
       isVip: asInt(json['is_vip']) ?? 0,
       vipType: asInt(json['vip_type']),
-      busiVip: asList(json['busi_vip'])
-          .whereType<Map<String, dynamic>>()
-          .map(BusiVipInfo.fromJson)
-          .toList(),
-      isSuperVip: json['isSuperVip'] == true,
-      isConceptVip: json['isConceptVip'] == true,
+      vipEndTime: asString(json['vip_end_time']),
+      busiVip: asList(
+        json['busi_vip'],
+      ).whereType<Map<String, dynamic>>().map(BusiVipInfo.fromJson).toList(),
+      isSuperVip: json['isSuperVip'] == true || asInt(json['isSuperVip']) == 1,
+      isConceptVip:
+          json['isConceptVip'] == true || asInt(json['isConceptVip']) == 1,
     );
   }
 }
@@ -2308,12 +2348,12 @@ class RecommendedSongCard {
   }
 
   Map<String, dynamic> toCache() => {
-        'cardId': cardId,
-        'title': title,
-        'description': description,
-        'coverUrl': coverUrl,
-        'songs': songs.map((song) => song.toCache()).toList(),
-      };
+    'cardId': cardId,
+    'title': title,
+    'description': description,
+    'coverUrl': coverUrl,
+    'songs': songs.map((song) => song.toCache()).toList(),
+  };
 
   factory RecommendedSongCard.fromCache(Map<String, dynamic> json) {
     return RecommendedSongCard(

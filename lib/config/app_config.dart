@@ -4,8 +4,10 @@ class AppConfig {
   const AppConfig._();
 
   static const appName = 'KA Music';
-  static const appVersion = '3.1.0';
-  static const appVersionCode = '310';
+  static const appVersion = '3.1.0.11';
+  static const appVersionCode = '321';
+  static const repository = 'sdq2578/kgka_Music_hl';
+  static const repositoryUrl = 'https://github.com/$repository';
 
   static const _defaultApiBaseUrl = 'https://music.api.hoilai.cn';
   static const _customBaseUrlKey = 'settings.custom_api_base_url';

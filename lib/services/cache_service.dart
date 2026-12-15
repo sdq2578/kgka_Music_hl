@@ -28,7 +28,8 @@ class CacheService {
   static const _payloadKey = 'payload';
 
   // ===== key 命名规范 =====
-  // 首页（匿名可访问，登出不清理）：cache_home
+  // 首页：cache_home_v2_guest_{module} / cache_home_v2_user_{userId}_{module}
+  // 不读取旧版全局 cache_home，防止跨账号恢复个性化推荐。
   // 歌单详情：cache_playlist_{playlistId}
   // 专辑详情：cache_album_{albumId}
   // 歌手详情：cache_artist_{artistId}

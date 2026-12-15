@@ -8,6 +8,7 @@ import '../../controllers/player_controller.dart';
 import '../../controllers/theme_controller.dart';
 import '../../models/music_models.dart';
 import 'artwork.dart';
+import 'playlist_artwork.dart';
 import 'toast.dart';
 
 class SongSheetAction {
@@ -296,8 +297,9 @@ Future<void> showAddToPlaylistSheet({
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(AppRadius.lg),
                           ),
-                          leading: Artwork(
-                            url: playlist.coverUrl,
+                          leading: PlaylistArtwork(
+                            auth: auth,
+                            playlist: playlist,
                             size: 46,
                             borderRadius: 9,
                           ),

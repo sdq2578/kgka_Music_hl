@@ -92,6 +92,37 @@ class AudioEffectsService {
     }
   }
 
+  Future<Map<String, dynamic>?> configureEffects({
+    required int? audioSessionId,
+    required bool equalizerEnabled,
+    required List<int> levels,
+    required List<int> centers,
+    required bool bassEnabled,
+    required double bassStrength,
+    required String dynamics,
+    required double intensity,
+  }) async {
+    if (!isAudioEffectsSupported || audioSessionId == null) return null;
+    try {
+      final result = await _channel
+          .invokeMapMethod<String, dynamic>('configureEffects', {
+            'audioSessionId': audioSessionId,
+            'equalizerEnabled': equalizerEnabled,
+            'levels': levels,
+            'centers': centers,
+            'bassEnabled': bassEnabled,
+            'bassStrength': bassStrength,
+            'dynamics': dynamics,
+            'intensity': intensity,
+          });
+      return result;
+    } on PlatformException {
+      return {'supported': false};
+    } on MissingPluginException {
+      return {'supported': false};
+    }
+  }
+
   Future<bool> configureEqualizer({
     required int? audioSessionId,
     required bool enabled,
@@ -150,13 +181,15 @@ class AudioEffectsService {
     }
 
     try {
-      final result = await _channel.invokeMethod<bool>('configureVolumeNormalization', {
-        'audioSessionId': audioSessionId,
-        'enabled': enabled,
-      });
+      final result = await _channel.invokeMethod<bool>(
+        'configureVolumeNormalization',
+        {'audioSessionId': audioSessionId, 'enabled': enabled},
+      );
       return result ?? false;
     } on PlatformException catch (error) {
-      debugPrint('[KA Music][audio-effects] VolumeNormalization failed: $error');
+      debugPrint(
+        '[KA Music][audio-effects] VolumeNormalization failed: $error',
+      );
       return false;
     } on MissingPluginException {
       return false;

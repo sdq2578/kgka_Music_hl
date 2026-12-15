@@ -20,6 +20,7 @@ class AppVersionInfo {
     required this.downloadUrl,
     required this.forceUpdate,
     this.releaseDate,
+    this.compareVersionName = false,
   });
 
   final String platform;
@@ -29,10 +30,25 @@ class AppVersionInfo {
   final String downloadUrl;
   final bool forceUpdate;
   final DateTime? releaseDate;
+  final bool compareVersionName;
 
   bool get hasDownloadUrl => downloadUrl.trim().isNotEmpty;
 
   bool get isNewerThanCurrent {
+    if (compareVersionName) {
+      final incoming = versionName
+          .replaceFirst(RegExp(r'^v'), '')
+          .split('.')
+          .map(int.parse)
+          .toList();
+      final current = AppConfig.appVersion.split('.').map(int.parse).toList();
+      for (var i = 0; i < incoming.length || i < current.length; i++) {
+        final a = i < incoming.length ? incoming[i] : 0;
+        final b = i < current.length ? current[i] : 0;
+        if (a != b) return a > b;
+      }
+      return false;
+    }
     final currentCode = normalizedVersionCode(AppConfig.appVersionCode);
     return versionCode > currentCode;
   }

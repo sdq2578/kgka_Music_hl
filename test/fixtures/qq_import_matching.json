@@ -1,0 +1,1602 @@
+[
+  {
+    "source": {
+      "mid": "002cU4FP1BXgAv",
+      "name": "そんな全て包む愛を待っているから",
+      "title": "そんな全て包む愛を待っているから (只为等待你无尽的爱与温柔)",
+      "interval": 326,
+      "singer": [
+        {
+          "id": 4553231,
+          "mid": "004OB5Un0WeNkE",
+          "name": "山空",
+          "title": "山空"
+        }
+      ],
+      "album": {
+        "id": 10770563,
+        "mid": "004ZiGNN2WFGb8",
+        "name": "风恋歌",
+        "title": "风恋歌",
+        "pmid": "004ZiGNN2WFGb8_1"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "56190A271B4CF6287BEDE0EFFB0EF8E2",
+        "OriSongName": "风恋歌",
+        "Suffix": "",
+        "SingerName": "山空",
+        "Duration": 326,
+        "AlbumName": "风恋歌"
+      },
+      {
+        "FileHash": "EFAE580D1E974135F42C583519FF9378",
+        "OriSongName": "毕生所求",
+        "Suffix": "(橙光游戏《与德拉科的恋爱笔记》同人曲)",
+        "SingerName": "山空",
+        "Duration": 276,
+        "AlbumName": "毕生所求"
+      }
+    ],
+    "expectedHash": null
+  },
+  {
+    "source": {
+      "mid": "003RB30X1gsd1g",
+      "name": "小王",
+      "title": "小王 (Live)",
+      "interval": 307,
+      "singer": [
+        {
+          "id": 1507534,
+          "mid": "001BHDR33FZVZ0",
+          "name": "毛不易",
+          "title": "毛不易"
+        }
+      ],
+      "album": {
+        "id": 6654191,
+        "mid": "000eQZ1q4g6AsF",
+        "name": "我是唱作人 第2期",
+        "title": "我是唱作人 第2期",
+        "pmid": "000eQZ1q4g6AsF_2"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "5A7E9EDE7F8909B892EAE4BED2B447E8",
+        "OriSongName": "小王",
+        "Suffix": "",
+        "SingerName": "毛不易",
+        "Duration": 341,
+        "AlbumName": "小王"
+      },
+      {
+        "FileHash": "72F2E36F606EB3DACF2ACD9DE67FCBD3",
+        "OriSongName": "一程山路",
+        "Suffix": "",
+        "SingerName": "毛不易",
+        "Duration": 215,
+        "AlbumName": "小王"
+      },
+      {
+        "FileHash": "71693EB6CC14B07CF316846E3C31239F",
+        "OriSongName": "小王",
+        "Suffix": "(Live)",
+        "SingerName": "毛不易",
+        "Duration": 307,
+        "AlbumName": "我是唱作人 第2期"
+      },
+      {
+        "FileHash": "E81EF5F90D76AB9CC4ED853E2F43A045",
+        "OriSongName": "小王",
+        "Suffix": "(Live)",
+        "SingerName": "毛不易",
+        "Duration": 384,
+        "AlbumName": "小王Live"
+      },
+      {
+        "FileHash": "518FD8B661C71E1BE9030948F9629ECE",
+        "OriSongName": "小王",
+        "Suffix": "(2020创造营第5期现场)",
+        "SingerName": "毛不易",
+        "Duration": 324,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "E6D90E2D7AD7E25B24DB40FEC3C45AFE",
+        "OriSongName": "小王",
+        "Suffix": "(DJ 阿树版)",
+        "SingerName": "毛不易",
+        "Duration": 209,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "D40BA94AC3D2C2399D750939F139C4DB",
+        "OriSongName": "小王",
+        "Suffix": "(DJ 阿若版)",
+        "SingerName": "毛不易",
+        "Duration": 222,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "5CA51587FA5F4CB31FAAD387CDB7B99B",
+        "OriSongName": "小王",
+        "Suffix": "(1.1x DJ 氛围版)",
+        "SingerName": "毛不易",
+        "Duration": 218,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "FECC97EEE60AFE15EED687693F9C009A",
+        "OriSongName": "小王",
+        "Suffix": "(1.1x DJ 王小龙版)",
+        "SingerName": "毛不易",
+        "Duration": 218,
+        "AlbumName": ""
+      }
+    ],
+    "expectedHash": "71693EB6CC14B07CF316846E3C31239F"
+  },
+  {
+    "source": {
+      "mid": "0009DtA34CLrKk",
+      "name": "Windy Hill",
+      "title": "Windy Hill",
+      "interval": 308,
+      "singer": [
+        {
+          "id": 1280151,
+          "mid": "000XrqLN1iNv0f",
+          "name": "羽肿",
+          "title": "羽肿"
+        }
+      ],
+      "album": {
+        "id": 2195629,
+        "mid": "003DginG3bPjhc",
+        "name": "Windy Hill",
+        "title": "Windy Hill",
+        "pmid": "003DginG3bPjhc_2"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "38445664EA9EFCC61AFB43509BBE337B",
+        "OriSongName": "Windy Hill",
+        "Suffix": "(风之谷)",
+        "SingerName": "羽肿",
+        "Duration": 308,
+        "AlbumName": "Windy Hill"
+      },
+      {
+        "FileHash": "9987EBA9A7905C3ECD7E959D4A405C09",
+        "OriSongName": "Windy Hill",
+        "Suffix": "(网友改编)",
+        "SingerName": "羽肿",
+        "Duration": 259,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "38E2086DF00B053D315713DC42BE8245",
+        "OriSongName": "Windy Hill",
+        "Suffix": "(Remix)",
+        "SingerName": "Luonvuituoi、Kienn、羽肿",
+        "Duration": 208,
+        "AlbumName": "Windy Hill (Remix)"
+      },
+      {
+        "FileHash": "58BD741267AF1D289046B34FD0799905",
+        "OriSongName": "Windy Hill",
+        "Suffix": "(网友改编)",
+        "SingerName": "羽肿",
+        "Duration": 329,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "22C30B0CC45F3FCAE5319A7AA2BDA900",
+        "OriSongName": "Windy Hill",
+        "Suffix": "(风之谷)(钢琴治愈版)",
+        "SingerName": "空白君MAX",
+        "Duration": 328,
+        "AlbumName": "Windy Hill（钢琴治愈抖音版）"
+      },
+      {
+        "FileHash": "FAFCD8A994FB195396216ACCF445EC47",
+        "OriSongName": "Windy Hill",
+        "Suffix": "(风之谷)",
+        "SingerName": "pianocd",
+        "Duration": 238,
+        "AlbumName": "钢琴曲纯音乐"
+      },
+      {
+        "FileHash": "B1DDB5A900C62A2CC472C54D5D5B2A47",
+        "OriSongName": "Windy Hill",
+        "Suffix": "(风之谷)(钢琴版)",
+        "SingerName": "弹钢琴的楠楠",
+        "Duration": 312,
+        "AlbumName": "楠楠钢琴世界⑧"
+      },
+      {
+        "FileHash": "F044EE9A3D25B53D79394A67F0D982A3",
+        "OriSongName": "Windy Hill",
+        "Suffix": "(钢琴版)",
+        "SingerName": "悠悠琴韵",
+        "Duration": 180,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "BE7472E02B91C24342128D7992CEBA46",
+        "OriSongName": "Windy Hill",
+        "Suffix": "(风之谷)",
+        "SingerName": "纯音乐",
+        "Duration": 211,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "1E38D936286354B56C109CE32CC03E87",
+        "OriSongName": "Windy Hill",
+        "Suffix": "(纯音乐)",
+        "SingerName": "暴躁萌萌",
+        "Duration": 157,
+        "AlbumName": "Windy Hill"
+      },
+      {
+        "FileHash": "DA51B750BEE17A48557B0407AA59117F",
+        "OriSongName": "Windy Hill",
+        "Suffix": "(大提琴版)",
+        "SingerName": "高明远",
+        "Duration": 85,
+        "AlbumName": "Come Back For You"
+      },
+      {
+        "FileHash": "AD7539AA673C5EDA9C9BE9523D657F04",
+        "OriSongName": "Windy Hill",
+        "Suffix": "(Piano epic)",
+        "SingerName": "Twicet、羽肿",
+        "Duration": 56,
+        "AlbumName": "Windy Hill (Piano epic)"
+      }
+    ],
+    "expectedHash": "38445664EA9EFCC61AFB43509BBE337B"
+  },
+  {
+    "source": {
+      "mid": "0042Tdcw39bA3f",
+      "name": "風の住む街",
+      "title": "風の住む街 (风居住的街道)",
+      "interval": 285,
+      "singer": [
+        {
+          "id": 27400,
+          "mid": "001SCTJr2UHUcz",
+          "name": "矶村由纪子",
+          "title": "矶村由纪子 (Yukiko Isomura)"
+        }
+      ],
+      "album": {
+        "id": 105418,
+        "mid": "001WnZxL0rbDbE",
+        "name": "風の住む街",
+        "title": "風の住む街 (风居住的街道)",
+        "pmid": "001WnZxL0rbDbE_2"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "9658FDA345AA522A902412E30B1B5306",
+        "OriSongName": "風の住む街",
+        "Suffix": "",
+        "SingerName": "磯村由紀子、丸田美纪、甘建民",
+        "Duration": 299,
+        "AlbumName": "風舞い花"
+      },
+      {
+        "FileHash": "32D927AFE31ABCC2EF62BFEC95AE9DF0",
+        "OriSongName": "サクラ",
+        "Suffix": "",
+        "SingerName": "磯村由紀子",
+        "Duration": 283,
+        "AlbumName": "風の住む街"
+      },
+      {
+        "FileHash": "81CD5A1A465F8A19D254043A3621F59C",
+        "OriSongName": "風の住む街",
+        "Suffix": "(风居住的街道)",
+        "SingerName": "磯村由紀子",
+        "Duration": 285,
+        "AlbumName": "風の住む街"
+      },
+      {
+        "FileHash": "B17CCBF0C197AFAD1B8D456F07E5FD1B",
+        "OriSongName": "風の住む街",
+        "Suffix": "(风居住的街道)(Short Version)",
+        "SingerName": "磯村由紀子",
+        "Duration": 96,
+        "AlbumName": "風の住む街"
+      },
+      {
+        "FileHash": "0C0EC82CA430C75AF7497B0E9B415B15",
+        "OriSongName": "風の住む街",
+        "Suffix": "(风居住的街道)",
+        "SingerName": "磯村由紀子",
+        "Duration": 471,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "6756B6381CEE01E324A5EED5D2C0C04E",
+        "OriSongName": "風の住む街",
+        "Suffix": "(风居住的街道)(Piano Ver.)",
+        "SingerName": "饭碗的彼岸",
+        "Duration": 286,
+        "AlbumName": "风居住的街道（Piano ver）"
+      },
+      {
+        "FileHash": "DCB23FB4C2CF775AC3A68F6CA1BFE2AB",
+        "OriSongName": "風の住む街",
+        "Suffix": "(风居住的街道)(2020特别版)",
+        "SingerName": "周昂、磯村由紀子",
+        "Duration": 300,
+        "AlbumName": "緋のワルツ (Chinese Version) (绯红华尔兹)"
+      },
+      {
+        "FileHash": "7CC309ECB8CDEB7C890D0FB550222B20",
+        "OriSongName": "風の住む街",
+        "Suffix": "(风居住的街道)",
+        "SingerName": "磯村由紀子",
+        "Duration": 485,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "B4948B421C49D68A2B8E29A679341766",
+        "OriSongName": "風の住む街",
+        "Suffix": "(风居住的街道)",
+        "SingerName": "磯村由紀子",
+        "Duration": 189,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "E7AEAC955E9DA317305DD000A4E5F30C",
+        "OriSongName": "風の住む街",
+        "Suffix": "(风居住的街道)(二胡版)",
+        "SingerName": "永安二胡",
+        "Duration": 279,
+        "AlbumName": "永安二胡 2012演奏作品"
+      },
+      {
+        "FileHash": "2721FBA1063BD7E9406E3710DE95237A",
+        "OriSongName": "風の住む街",
+        "Suffix": "(风居住的街道)(钢琴版)",
+        "SingerName": "磯村由紀子",
+        "Duration": 292,
+        "AlbumName": "在线热搜纯音乐系列7"
+      },
+      {
+        "FileHash": "DE9550AA973F0F7809EEAF9CBF658576",
+        "OriSongName": "風の住む街",
+        "Suffix": "",
+        "SingerName": "磯村由紀子",
+        "Duration": 30,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "5E50CAD9746746CFE24FD6E5BF124F51",
+        "OriSongName": "風の住む街",
+        "Suffix": "(风居住的街道)",
+        "SingerName": "磯村由紀子、坂下正夫",
+        "Duration": 109,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "6BFB3EDBE0C380D447DCCE256BB48F4A",
+        "OriSongName": "風の住む街",
+        "Suffix": "(风居住的街道)(钢琴版)",
+        "SingerName": "可以老师",
+        "Duration": 295,
+        "AlbumName": "风居住的街道"
+      },
+      {
+        "FileHash": "37E31983B969EC0A8F74E8FBFE7B2D49",
+        "OriSongName": "風の住む街",
+        "Suffix": "(风居住的街道)",
+        "SingerName": "纯音乐",
+        "Duration": 130,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "920B1C87775F00781151DD13DEBCD63B",
+        "OriSongName": "風の住む街",
+        "Suffix": "(Short Version)",
+        "SingerName": "磯村由紀子",
+        "Duration": 30,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "AEC5B8573B2D92D78D229CCBADE819E7",
+        "OriSongName": "風の住む街",
+        "Suffix": "(风居住的街道)",
+        "SingerName": "磯村由紀子、高橋美香、坪井宽",
+        "Duration": 302,
+        "AlbumName": "Yukiko Isomura with Recorder〜風の住む街（矶村由纪子与竖笛——风居住的街道）"
+      }
+    ],
+    "expectedHash": null
+  },
+  {
+    "source": {
+      "mid": "001fKldD3kCViF",
+      "name": "天后",
+      "title": "天后 (Live|典藏)",
+      "interval": 273,
+      "singer": [
+        {
+          "id": 32169,
+          "mid": "0026IlCw2uKeZi",
+          "name": "李佳薇",
+          "title": "李佳薇"
+        }
+      ],
+      "album": {
+        "id": 70236949,
+        "mid": "003PzxXu28sOfz",
+        "name": "歌手2025 第8期",
+        "title": "歌手2025 第8期",
+        "pmid": "003PzxXu28sOfz_2"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "28987EB28C3EC0CAD53A43750A0A10D6",
+        "OriSongName": "天后",
+        "Suffix": "(Live)",
+        "SingerName": "李佳薇",
+        "Duration": 272,
+        "AlbumName": "歌手2025 第8期"
+      },
+      {
+        "FileHash": "DEAEFB5AA30ED6FB5E565F3F89176C5C",
+        "OriSongName": "天后",
+        "Suffix": "(Live|典藏)",
+        "SingerName": "李佳薇",
+        "Duration": 273,
+        "AlbumName": "歌手2025 第8期"
+      },
+      {
+        "FileHash": "271CDC8EF1CFC68984BF7FACC4D4F12F",
+        "OriSongName": "天后",
+        "Suffix": "(盲目盲目)(Live)",
+        "SingerName": "李佳薇",
+        "Duration": 263,
+        "AlbumName": "天后 (盲目盲目Live版)"
+      },
+      {
+        "FileHash": "0ECBBE2D54A966AB4CD330B6A488E6D6",
+        "OriSongName": "天后",
+        "Suffix": "(盲目盲目live版)",
+        "SingerName": "李佳薇",
+        "Duration": 255,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "5A9023C6C1069ED9D1F2E91B4F929CC3",
+        "OriSongName": "天后",
+        "Suffix": "(2025很高兴音乐会现场)",
+        "SingerName": "李佳薇",
+        "Duration": 246,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "BACAD417B46756425B18E0CDE6C3B308",
+        "OriSongName": "天后",
+        "Suffix": "",
+        "SingerName": "陈势安",
+        "Duration": 289,
+        "AlbumName": "再爱一遍‧天后"
+      },
+      {
+        "FileHash": "3C8287EE07EFBFC6B7AF0D787DEAB53B",
+        "OriSongName": "天后",
+        "Suffix": "(Live)",
+        "SingerName": "李佳薇",
+        "Duration": 235,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "12962DAC12C97B1BCBE9D303D4D8C29D",
+        "OriSongName": "天后",
+        "Suffix": "(Live)",
+        "SingerName": "付辛博、姜潮",
+        "Duration": 270,
+        "AlbumName": "天赐的声音第七季 第10期"
+      },
+      {
+        "FileHash": "FC1ACA91112FE737C4FC1F94754D4196",
+        "OriSongName": "天后",
+        "Suffix": "(Live)",
+        "SingerName": "陈势安、药水哥、李佳薇、小阿七、薛之谦",
+        "Duration": 118,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "50BF5C6CD0AF404FF09CFBE3B13AA35D",
+        "OriSongName": "天后",
+        "Suffix": "(Live)",
+        "SingerName": "李佳薇、希林娜依高",
+        "Duration": 264,
+        "AlbumName": "更好2026江苏卫视跨年演唱会"
+      },
+      {
+        "FileHash": "2BF662ACF3D28AEB09AABD640313E535",
+        "OriSongName": "天后",
+        "Suffix": "(Live)",
+        "SingerName": "薛之谦",
+        "Duration": 247,
+        "AlbumName": "蒙面唱将猜猜猜第二季 第十一期"
+      },
+      {
+        "FileHash": "45F906BEF630011EA717AC91D34310B8",
+        "OriSongName": "天后",
+        "Suffix": "",
+        "SingerName": "于冬然",
+        "Duration": 218,
+        "AlbumName": "天后"
+      },
+      {
+        "FileHash": "A3F53D244EC2C296D4B789C830A12264",
+        "OriSongName": "天后",
+        "Suffix": "(彩排试听版)",
+        "SingerName": "李佳薇",
+        "Duration": 11,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "B3957AD6D913DCAE778F18F9603FF040",
+        "OriSongName": "天后",
+        "Suffix": "",
+        "SingerName": "en (王翊恩)",
+        "Duration": 227,
+        "AlbumName": "天后"
+      },
+      {
+        "FileHash": "26A67F85D11ADE8D97B6F7E71E16518D",
+        "OriSongName": "天后",
+        "Suffix": "(Live)",
+        "SingerName": "A-Lin、吉克隽逸",
+        "Duration": 250,
+        "AlbumName": "天赐的声音第五季 第7期"
+      },
+      {
+        "FileHash": "583E5AC6F9C20CF2BDC75AEE33C6E41C",
+        "OriSongName": "天后",
+        "Suffix": "(R&B版)",
+        "SingerName": "ProdbyMend、金亦",
+        "Duration": 218,
+        "AlbumName": "R&B热门精选合集1.0"
+      },
+      {
+        "FileHash": "F1735889C5BB3B35A43985D98E5EE4F5",
+        "OriSongName": "天后",
+        "Suffix": "",
+        "SingerName": "陈势安",
+        "Duration": 196,
+        "AlbumName": ""
+      }
+    ],
+    "expectedHash": "DEAEFB5AA30ED6FB5E565F3F89176C5C"
+  },
+  {
+    "source": {
+      "mid": "0042W1bs0CM9s5",
+      "name": "烟花句",
+      "title": "烟花句",
+      "interval": 276,
+      "singer": [
+        {
+          "id": 174,
+          "mid": "004Be55m1SJaLk",
+          "name": "张学友",
+          "title": "张学友"
+        },
+        {
+          "id": 182121,
+          "mid": "000VwB0p3IsAR0",
+          "name": "欧丁玉",
+          "title": "欧丁玉"
+        }
+      ],
+      "album": {
+        "id": 14478,
+        "mid": "004dQKid1SiV2C",
+        "name": "传奇 - 我与你",
+        "title": "传奇 - 我与你",
+        "pmid": "004dQKid1SiV2C_5"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "175D58C6645F9F8D8BA18B7F53C66CC9",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "张学友、欧丁玉",
+        "Duration": 276,
+        "AlbumName": "传奇 - 我与你"
+      },
+      {
+        "FileHash": "5817287A8CE59F8FC0DB596A22E2EA29",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "欧丁玉&张学友",
+        "Duration": 280,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "8822AD110A74FAFF0AE258E5CEBD7739",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "欧丁玉",
+        "Duration": 176,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "A7D38820C7665C4966D48500D2EE4D57",
+        "OriSongName": "烟花句",
+        "Suffix": "(DJ 阿若版)",
+        "SingerName": "张学友、欧丁玉",
+        "Duration": 139,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "6BA0F3F902713AC8B1E02B0C18A17A61",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "华语群星",
+        "Duration": 275,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "A9503748E227E61C6CAC6E7A3A88800E",
+        "OriSongName": "烟花句",
+        "Suffix": "(铃声)",
+        "SingerName": "张学友",
+        "Duration": 30,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "535BA494C78AB3D06D7985D77D55E9D8",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "粤小周",
+        "Duration": 280,
+        "AlbumName": "粤小周翻唱集"
+      },
+      {
+        "FileHash": "07DD569B797ACECF53C58B451F494375",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "当我想起你",
+        "Duration": 274,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "6CDAA4B159390A4100A09E2E0CC0374D",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "豆腐脑",
+        "Duration": 262,
+        "AlbumName": "臻豆豆翻唱集"
+      },
+      {
+        "FileHash": "D2F308DCC7D813D8016389C50D69AC5C",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "西阳蔡",
+        "Duration": 273,
+        "AlbumName": "西阳蔡合集4"
+      },
+      {
+        "FileHash": "11141F9A01DD1F7757A14DC3B8A13948",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "永生白",
+        "Duration": 182,
+        "AlbumName": "唱了也白唱2026.4"
+      },
+      {
+        "FileHash": "734090A064B84F90D3776328DFA9B4CB",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "文少",
+        "Duration": 274,
+        "AlbumName": "张学友精选"
+      },
+      {
+        "FileHash": "61ABC11B5152E7ECCDF83644C529495B",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "今生有约",
+        "Duration": 274,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "96140C21A01F355A6713B61B33E0679D",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "辉煌一生",
+        "Duration": 274,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "BC963BA7216EDF11EFFB82F14BCEA662",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "果王子",
+        "Duration": 280,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "E0A249D03B2C926059C72E05FE6759A6",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "大斑鱼",
+        "Duration": 280,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "6D6AC43E9ACE47E37BCBB9CC5EC4341C",
+        "OriSongName": "烟花句",
+        "Suffix": "(个人演唱版-枫语人生)",
+        "SingerName": "网络歌手",
+        "Duration": 274,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "3CBC42D6B4B09C58F3C0516F57FB10DB",
+        "OriSongName": "烟花句",
+        "Suffix": "(DJ 阿树版)",
+        "SingerName": "张学友、欧丁玉",
+        "Duration": 133,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "A895E86D7532BF64F14A2F8E001B0F6B",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "Mandy～小慧",
+        "Duration": 258,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "6C2C54744475F271D394711D43E3E55C",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "快樂天使",
+        "Duration": 275,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "65623FEE34FFE6E2BA8CE6ED394A8DA3",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "北蓝",
+        "Duration": 277,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "5D50B7DEBD4F4626BA12D2A5DA069DEA",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "CK陈康",
+        "Duration": 274,
+        "AlbumName": "CK6"
+      },
+      {
+        "FileHash": "8C3F230023D13990334DD2C6E8FDC324",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "阿清",
+        "Duration": 274,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "AB3026F21F09E02894142BAD8E89443C",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "邓丽清",
+        "Duration": 274,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "EB2181249DAEB262611656860EDFE0E7",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "张学友 & 欧丁玉",
+        "Duration": 30,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "A80FEFA6EDA3E0ECF6B6B485142D8FC8",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "靑檬",
+        "Duration": 280,
+        "AlbumName": "朦胧"
+      },
+      {
+        "FileHash": "0DB89DA1145E14FD7EE7DE86F91F90BC",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "清风",
+        "Duration": 274,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "801FF5B6041B27C21601CE5A450057E5",
+        "OriSongName": "烟花句",
+        "Suffix": "",
+        "SingerName": "天之涯",
+        "Duration": 274,
+        "AlbumName": ""
+      }
+    ],
+    "expectedHash": "175D58C6645F9F8D8BA18B7F53C66CC9"
+  },
+  {
+    "source": {
+      "mid": "001WuMuz0POh9H",
+      "name": "そばにいるね",
+      "title": "そばにいるね (留在我身边)",
+      "interval": 302,
+      "singer": [
+        {
+          "id": 12667,
+          "mid": "002Roplw11e76c",
+          "name": "青山黛玛",
+          "title": "青山黛玛 (青山テルマ)"
+        },
+        {
+          "id": 12214,
+          "mid": "000K85RF0y8rqm",
+          "name": "SoulJa",
+          "title": "SoulJa"
+        }
+      ],
+      "album": {
+        "id": 33939,
+        "mid": "002MtX5w2vH6lo",
+        "name": "そばにいるね",
+        "title": "そばにいるね (我在你身边)",
+        "pmid": "002MtX5w2vH6lo_2"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "15ECAE5528C7B8E085423F27AA07E63A",
+        "OriSongName": "そばにいるね",
+        "Suffix": "(留在我身边)",
+        "SingerName": "青山テルマ、SoulJa",
+        "Duration": 299,
+        "AlbumName": "Diary"
+      },
+      {
+        "FileHash": "B5F9AE1448B2E75943C1D86FA81C2D46",
+        "OriSongName": "そばにいるね",
+        "Suffix": "(在你身边)(Live)",
+        "SingerName": "青山テルマ、SoulJa",
+        "Duration": 177,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "3ABF682EA4BD16117E828FE644527DBD",
+        "OriSongName": "そばにいるね",
+        "Suffix": "(留在我身边)(2026 THE FIRST TAKE现场)",
+        "SingerName": "青山テルマ、SoulJa",
+        "Duration": 301,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "6A5D1084B87D694E20A47E313CC742D0",
+        "OriSongName": "そばにいるね",
+        "Suffix": "(26秒片段)",
+        "SingerName": "青山テルマ、SoulJa",
+        "Duration": 26,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "7F837EAAE89A8AD52BEC651126842C77",
+        "OriSongName": "そばにいるね",
+        "Suffix": "(留在我身边)",
+        "SingerName": "DJ KAORI、SoulJa",
+        "Duration": 190,
+        "AlbumName": "DJ KAORI'S JMIX II"
+      },
+      {
+        "FileHash": "5C97D45AEBEDD93227158F62B1FC9611",
+        "OriSongName": "そばにいるね",
+        "Suffix": "",
+        "SingerName": "青山テルマ、SoulJa",
+        "Duration": 142,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "3B6A68300B7C8A0AA6AB8B7D0C95ABAB",
+        "OriSongName": "そばにいるね",
+        "Suffix": "",
+        "SingerName": "SoulJa、青山黛玛",
+        "Duration": 303,
+        "AlbumName": "恋のうた"
+      },
+      {
+        "FileHash": "262D489E99D9A4E6AEF8F9E8E1358B48",
+        "OriSongName": "そばにいるね",
+        "Suffix": "(在你身边)",
+        "SingerName": "SoulJa、青山テルマ",
+        "Duration": 280,
+        "AlbumName": "あいのうた~ラヴソング・コレクション~"
+      },
+      {
+        "FileHash": "36961DCCBE7BDEAA917E938F2B80422D",
+        "OriSongName": "そばにいるね",
+        "Suffix": "(纯音乐)",
+        "SingerName": "青山テルマ、SoulJa",
+        "Duration": 265,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "D3EBDE05F57754C1425B460E53B2E0CD",
+        "OriSongName": "そばにいるね",
+        "Suffix": "",
+        "SingerName": "青山テルマ",
+        "Duration": 302,
+        "AlbumName": "モバ うた"
+      },
+      {
+        "FileHash": "C5AB56E2B93078569DA4FAA808D9790D",
+        "OriSongName": "そばにいるね",
+        "Suffix": "(我在这里)(铃声)",
+        "SingerName": "青山テルマ、SoulJa",
+        "Duration": 30,
+        "AlbumName": ""
+      }
+    ],
+    "expectedHash": null
+  },
+  {
+    "source": {
+      "mid": "003RZnKT02owYn",
+      "name": "朝",
+      "title": "朝 (早晨)",
+      "interval": 172,
+      "singer": [
+        {
+          "id": 10627,
+          "mid": "001c7ENQ096k1C",
+          "name": "GONTITI",
+          "title": "GONTITI (ゴンチチ)"
+        }
+      ],
+      "album": {
+        "id": 98488,
+        "mid": "0012UvGd294yjM",
+        "name": "映畫「歩いても 歩いても」サウンドトラック",
+        "title": "映畫「歩いても 歩いても」サウンドトラック (步履不停 电影原声带)",
+        "pmid": "0012UvGd294yjM_2"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "F36EFBEA313FC9A83C5A5380A7B4BEE9",
+        "OriSongName": "朝",
+        "Suffix": "",
+        "SingerName": "Gontiti",
+        "Duration": 163,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "A5381C9C37103D4951A469D1104EB6C9",
+        "OriSongName": "朝",
+        "Suffix": "(早晨)",
+        "SingerName": "Gontiti",
+        "Duration": 172,
+        "AlbumName": "映画「歩いても 歩いても」サウンドトラック"
+      },
+      {
+        "FileHash": "100400DE8CE543D5A25068CA78489543",
+        "OriSongName": "朝",
+        "Suffix": "",
+        "SingerName": "Gontiti",
+        "Duration": 327,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "6F26207B4BAC4800DA99A2B2EC5E5156",
+        "OriSongName": "朝",
+        "Suffix": "",
+        "SingerName": "三楠",
+        "Duration": 169,
+        "AlbumName": "朝"
+      },
+      {
+        "FileHash": "83F6447A6457343B932A1B0F745E06A8",
+        "OriSongName": "朝",
+        "Suffix": "",
+        "SingerName": "我本坚决",
+        "Duration": 253,
+        "AlbumName": "心路"
+      },
+      {
+        "FileHash": "8F3346E41B9C7F013E7CC52B73DC5DCC",
+        "OriSongName": "朝",
+        "Suffix": "(feat. 初音ミク)",
+        "SingerName": "さきまつ、初音ミク",
+        "Duration": 151,
+        "AlbumName": "朝 (feat. 初音ミク)"
+      },
+      {
+        "FileHash": "05F536A6418F0B843C929A719F5E39CA",
+        "OriSongName": "朝",
+        "Suffix": "",
+        "SingerName": "Saku",
+        "Duration": 209,
+        "AlbumName": "Saku-4th album"
+      },
+      {
+        "FileHash": "1BB2CA94704F8DF376FBF70A7637C8C8",
+        "OriSongName": "朝",
+        "Suffix": "",
+        "SingerName": "RKO",
+        "Duration": 182,
+        "AlbumName": "朝"
+      }
+    ],
+    "expectedHash": "A5381C9C37103D4951A469D1104EB6C9"
+  },
+  {
+    "source": {
+      "mid": "004VYItT3t2oov",
+      "name": "Monica",
+      "title": "Monica (Live)",
+      "interval": 124,
+      "singer": [
+        {
+          "id": 87,
+          "mid": "0001v4XU1cZxPy",
+          "name": "张国荣",
+          "title": "张国荣"
+        }
+      ],
+      "album": {
+        "id": 88448,
+        "mid": "004Mx1sH0feuTK",
+        "name": "热·情演唱会",
+        "title": "热·情演唱会",
+        "pmid": "004Mx1sH0feuTK_6"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "C12374694548915A9243FF220A017825",
+        "OriSongName": "Monica",
+        "Suffix": "",
+        "SingerName": "张国荣",
+        "Duration": 231,
+        "AlbumName": "Leslie"
+      },
+      {
+        "FileHash": "3874C135F207E2F4CA813CCA393488A9",
+        "OriSongName": "Monica",
+        "Suffix": "(Live)",
+        "SingerName": "张国荣",
+        "Duration": 124,
+        "AlbumName": "热·情演唱会"
+      },
+      {
+        "FileHash": "D9A73FD05F672F278522D647FD76CA23",
+        "OriSongName": "Monica",
+        "Suffix": "(DJ版)",
+        "SingerName": "张国荣",
+        "Duration": 235,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "1BB6C57C237A5941242F83D146232F69",
+        "OriSongName": "Monica",
+        "Suffix": "(单曲)",
+        "SingerName": "张国荣",
+        "Duration": 232,
+        "AlbumName": "最热"
+      },
+      {
+        "FileHash": "B29ED19267D6D7C27502053A94A13000",
+        "OriSongName": "Monica",
+        "Suffix": "(Remastered 2026)",
+        "SingerName": "张国荣",
+        "Duration": 233,
+        "AlbumName": "ETERNAL"
+      },
+      {
+        "FileHash": "712F1FEDD1C0469B6ADEB704B2B90DC0",
+        "OriSongName": "Monica",
+        "Suffix": "(Live)",
+        "SingerName": "张国荣",
+        "Duration": 106,
+        "AlbumName": "张国荣演唱会'88 (Live in Hong Kong /1988 足本版)"
+      },
+      {
+        "FileHash": "845915DA0C2750811E32E9F637F68789",
+        "OriSongName": "Monica",
+        "Suffix": "",
+        "SingerName": "张国荣",
+        "Duration": 190,
+        "AlbumName": ""
+      }
+    ],
+    "expectedHash": "3874C135F207E2F4CA813CCA393488A9"
+  },
+  {
+    "source": {
+      "mid": "001hwT1w1Izz3y",
+      "name": "盛夏",
+      "title": "盛夏 (Live)",
+      "interval": 292,
+      "singer": [
+        {
+          "id": 1507534,
+          "mid": "001BHDR33FZVZ0",
+          "name": "毛不易",
+          "title": "毛不易"
+        }
+      ],
+      "album": {
+        "id": 2259528,
+        "mid": "002YpJrS1ussoD",
+        "name": "明日之子 第15期",
+        "title": "明日之子 第15期",
+        "pmid": "002YpJrS1ussoD_3"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "0FD67DB0AB2C4347998E2B0C429B9070",
+        "OriSongName": "盛夏",
+        "Suffix": "",
+        "SingerName": "毛不易",
+        "Duration": 274,
+        "AlbumName": "【巨星不易工作室】No.2"
+      },
+      {
+        "FileHash": "AA0D761A692BE71D76FEFD6A4287D0E8",
+        "OriSongName": "盛夏",
+        "Suffix": "(Live)",
+        "SingerName": "毛不易",
+        "Duration": 292,
+        "AlbumName": "明日之子 第十五期"
+      },
+      {
+        "FileHash": "B15AFE5EEF9C3022E28C0E661C805A6E",
+        "OriSongName": "盛夏",
+        "Suffix": "(Live)",
+        "SingerName": "毛不易、龙丹妮",
+        "Duration": 185,
+        "AlbumName": "明日之子 水晶时代 第1期"
+      },
+      {
+        "FileHash": "81B438AA8F5B7A68C4ABB90A6DADE436",
+        "OriSongName": "盛夏",
+        "Suffix": "(Live)",
+        "SingerName": "毛不易",
+        "Duration": 273,
+        "AlbumName": "合唱吧！300 第7期"
+      },
+      {
+        "FileHash": "5F2DBFBF04D5A146868AD7D14A537522",
+        "OriSongName": "盛夏",
+        "Suffix": "(Live)(DJ阿名版)",
+        "SingerName": "毛不易、龙丹妮",
+        "Duration": 122,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "EE4FF728AC28BF33CBC1082CDC982400",
+        "OriSongName": "盛夏",
+        "Suffix": "(DJ 阿乐版)",
+        "SingerName": "毛不易",
+        "Duration": 246,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "D8FCD9E61C45E736827CEC85AD2B91BE",
+        "OriSongName": "盛夏",
+        "Suffix": "(DJ LayE版)",
+        "SingerName": "毛不易",
+        "Duration": 196,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "0D86CD0E648EB9D406C0E02DF4857833",
+        "OriSongName": "盛夏",
+        "Suffix": "(DJ Celes版)",
+        "SingerName": "毛不易",
+        "Duration": 208,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "17094603A6E0675C208D6345FD44EE3D",
+        "OriSongName": "盛夏",
+        "Suffix": "(DJ QüarkLiu版)",
+        "SingerName": "毛不易",
+        "Duration": 296,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "37DFEE67E7759682757FFB7FC6A0423D",
+        "OriSongName": "盛夏",
+        "Suffix": "(DJ Nimbus雷珩版)",
+        "SingerName": "毛不易、DJNimbus雷珩",
+        "Duration": 166,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "31376E3C400B4F359AF3CC0061673B8D",
+        "OriSongName": "盛夏",
+        "Suffix": "(DJ Vega曜版)",
+        "SingerName": "毛不易、DJVega曜",
+        "Duration": 156,
+        "AlbumName": ""
+      }
+    ],
+    "expectedHash": "AA0D761A692BE71D76FEFD6A4287D0E8"
+  },
+  {
+    "source": {
+      "mid": "000SuwPU46APRH",
+      "name": "青春",
+      "title": "青春 (Live)",
+      "interval": 213,
+      "singer": [
+        {
+          "id": 1507534,
+          "mid": "001BHDR33FZVZ0",
+          "name": "毛不易",
+          "title": "毛不易"
+        }
+      ],
+      "album": {
+        "id": 2259528,
+        "mid": "002YpJrS1ussoD",
+        "name": "明日之子 第15期",
+        "title": "明日之子 第15期",
+        "pmid": "002YpJrS1ussoD_3"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "8928742C2A41037EE9A4021B014494F4",
+        "OriSongName": "青春",
+        "Suffix": "",
+        "SingerName": "毛不易",
+        "Duration": 254,
+        "AlbumName": "青春"
+      },
+      {
+        "FileHash": "B45D539D9DCF8BA43F92CD8761EA454F",
+        "OriSongName": "青春",
+        "Suffix": "(Live)",
+        "SingerName": "毛不易",
+        "Duration": 213,
+        "AlbumName": "明日之子 第十五期"
+      },
+      {
+        "FileHash": "3EC917AADA44A1882BE38F71089C9D57",
+        "OriSongName": "青春",
+        "Suffix": "(2017明日之子第十七期现场)",
+        "SingerName": "毛不易",
+        "Duration": 209,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "6784ECA5496B96A06E25AD0387C89E55",
+        "OriSongName": "青春",
+        "Suffix": "(Live)",
+        "SingerName": "毛不易",
+        "Duration": 240,
+        "AlbumName": "江苏卫视2022年跨年演唱会"
+      },
+      {
+        "FileHash": "B86215CD4083A623714AED2BB4D240FB",
+        "OriSongName": "青春",
+        "Suffix": "(2022年江苏卫视跨年演唱会)",
+        "SingerName": "毛不易、李一桐",
+        "Duration": 245,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "F363480003CE473082DE3565AE169707",
+        "OriSongName": "青春",
+        "Suffix": "(Live)(DJ阿名版)",
+        "SingerName": "毛不易",
+        "Duration": 187,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "7B7102359D7113E6A458C59119F97D12",
+        "OriSongName": "青春",
+        "Suffix": "(Live)(DJ 王小龙版)",
+        "SingerName": "毛不易",
+        "Duration": 187,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "95BF32613C37E201213356A4C97F0ED5",
+        "OriSongName": "青春",
+        "Suffix": "(Live)(DJ 慢摇版)",
+        "SingerName": "毛不易",
+        "Duration": 187,
+        "AlbumName": ""
+      }
+    ],
+    "expectedHash": "B45D539D9DCF8BA43F92CD8761EA454F"
+  },
+  {
+    "source": {
+      "mid": "0002YUn010xKbf",
+      "name": "约定",
+      "title": "约定 (Live)",
+      "interval": 336,
+      "singer": [
+        {
+          "id": 143,
+          "mid": "003Nz2So3XXYek",
+          "name": "陈奕迅",
+          "title": "陈奕迅"
+        }
+      ],
+      "album": {
+        "id": 58757,
+        "mid": "002gBayj0ZPoR0",
+        "name": "Eason Chan Duo Concert 2010",
+        "title": "Eason Chan Duo Concert 2010",
+        "pmid": "002gBayj0ZPoR0_1"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "7CA1D46DE43C0FA8E92BE66023CF16F5",
+        "OriSongName": "约定",
+        "Suffix": "(Live)",
+        "SingerName": "陈奕迅",
+        "Duration": 336,
+        "AlbumName": "Eason Chan Duo Concert 2010"
+      },
+      {
+        "FileHash": "FAB69613102153BC5A2A8179B71A57CD",
+        "OriSongName": "约定",
+        "Suffix": "(2010Eason's DUO世界巡回演唱会香港站)",
+        "SingerName": "陈奕迅",
+        "Duration": 79,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "222F5879C3003D5015FC7FF95AA4FCCB",
+        "OriSongName": "约定",
+        "Suffix": "(铃声)",
+        "SingerName": "陈奕迅",
+        "Duration": 259,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "0C2B8445E3E4F6A2D1C89180BF2E4DA6",
+        "OriSongName": "约定",
+        "Suffix": "(Live)",
+        "SingerName": "王菲、陈奕迅",
+        "Duration": 244,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "D80F88BED0617619EE3876AB8846B9C1",
+        "OriSongName": "约定",
+        "Suffix": "",
+        "SingerName": "付豪",
+        "Duration": 187,
+        "AlbumName": "约定"
+      },
+      {
+        "FileHash": "6DEB42170EEF6C62AA2625D171B32995",
+        "OriSongName": "约定",
+        "Suffix": "",
+        "SingerName": "周蕙",
+        "Duration": 259,
+        "AlbumName": "周蕙精选"
+      }
+    ],
+    "expectedHash": "7CA1D46DE43C0FA8E92BE66023CF16F5"
+  },
+  {
+    "source": {
+      "mid": "003uYs9U1Y1ud2",
+      "name": "リセット",
+      "title": "リセット (重启)",
+      "interval": 249,
+      "singer": [
+        {
+          "id": 1273324,
+          "mid": "002bf6sT1uTwgR",
+          "name": "向井太一",
+          "title": "向井太一 (むかい たいち)"
+        }
+      ],
+      "album": {
+        "id": 4682123,
+        "mid": "0000xUWg2sY9CZ",
+        "name": "リセット",
+        "title": "リセット",
+        "pmid": "0000xUWg2sY9CZ_3"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "ADC333C73C464272CF099DE2CF637858",
+        "OriSongName": "リセット",
+        "Suffix": "(Reset)",
+        "SingerName": "向井太一",
+        "Duration": 249,
+        "AlbumName": "リセット"
+      },
+      {
+        "FileHash": "8C45A1266B8A90E14ECEA72B0A545505",
+        "OriSongName": "リセット",
+        "Suffix": "(重启)(TV Size)",
+        "SingerName": "向井太一",
+        "Duration": 91,
+        "AlbumName": "TVｱﾆﾒ｢風が強く吹いている｣ｵﾘｼﾞﾅﾙｻｳﾝﾄﾞﾄﾗｯｸ"
+      },
+      {
+        "FileHash": "8347D78134D3B45134BDD6F268A5889F",
+        "OriSongName": "リセット",
+        "Suffix": "(重置)(Live at Zepp Tokyo 2019.11.14)",
+        "SingerName": "向井太一",
+        "Duration": 265,
+        "AlbumName": "SAVAGE TOUR 2019"
+      },
+      {
+        "FileHash": "4B739DD008CD78DD41BE830488D421E4",
+        "OriSongName": "リセット",
+        "Suffix": "(Live at Zepp Tokyo 2019.11.14)",
+        "SingerName": "向井太一",
+        "Duration": 30,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "177D3473F10CD124691994FE1E7CE348",
+        "OriSongName": "リセット",
+        "Suffix": "",
+        "SingerName": "向井太一",
+        "Duration": 30,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "DE70770858FD6405D162506AD56D52F4",
+        "OriSongName": "リセット",
+        "Suffix": "(59秒片段)",
+        "SingerName": "向井太一",
+        "Duration": 59,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "F4EF5D0C8CA1D7FB31C582E604E57D3C",
+        "OriSongName": "リセット",
+        "Suffix": "(重置) (reset)",
+        "SingerName": "BX杏子",
+        "Duration": 252,
+        "AlbumName": "リセット/reset（强风吹拂ED）HB to Coctail"
+      },
+      {
+        "FileHash": "4FA87B0CE1D3AB0554DE9B02F1032E31",
+        "OriSongName": "リセット",
+        "Suffix": "",
+        "SingerName": "ZARD",
+        "Duration": 151,
+        "AlbumName": "もっと近くで君の横顔見ていたい"
+      }
+    ],
+    "expectedHash": "ADC333C73C464272CF099DE2CF637858"
+  },
+  {
+    "source": {
+      "mid": "004RHKh10BqQef",
+      "name": "平凡的一天",
+      "title": "平凡的一天 (Live)",
+      "interval": 281,
+      "singer": [
+        {
+          "id": 1507534,
+          "mid": "001BHDR33FZVZ0",
+          "name": "毛不易",
+          "title": "毛不易"
+        }
+      ],
+      "album": {
+        "id": 5041313,
+        "mid": "002HRHRB004tH9",
+        "name": "中国音乐公告牌 第11期",
+        "title": "中国音乐公告牌 第11期",
+        "pmid": "002HRHRB004tH9_2"
+      }
+    },
+    "results": [
+      {
+        "FileHash": "13E782DCAC7C94B25E82FB43E8CB7360",
+        "OriSongName": "平凡的一天",
+        "Suffix": "(Live)",
+        "SingerName": "毛不易",
+        "Duration": 281,
+        "AlbumName": "中国音乐公告牌 第11期"
+      },
+      {
+        "FileHash": "860E4C88661B1714C56B234012C4DF96",
+        "OriSongName": "平凡的一天",
+        "Suffix": "(2022央视中秋晚会现场)",
+        "SingerName": "毛不易",
+        "Duration": 199,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "89FE35AF5E54FD350EE196B675D3F5C4",
+        "OriSongName": "平凡的一天",
+        "Suffix": "(网友改编)",
+        "SingerName": "毛不易",
+        "Duration": 298,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "D0E677EE1D63687B6E5631AA8053C4FE",
+        "OriSongName": "平凡的一天",
+        "Suffix": "(2022中央广播电视总台中秋晚会现场)",
+        "SingerName": "毛不易",
+        "Duration": 207,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "45C9716A687E4736742C740F6D9F1913",
+        "OriSongName": "平凡的一天",
+        "Suffix": "(2021湖南卫视天猫616开心夜现场)",
+        "SingerName": "魏大勋、毛不易",
+        "Duration": 225,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "551977665F4630E1ED91D27AFAA5A618",
+        "OriSongName": "平凡的一天",
+        "Suffix": "(2023漂流音乐会现场)",
+        "SingerName": "毛不易",
+        "Duration": 268,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "67AABDB996E490B7FEC43D2684AB20FF",
+        "OriSongName": "平凡的一天",
+        "Suffix": "(2021开心夜现场)",
+        "SingerName": "毛不易、魏大勋",
+        "Duration": 212,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "AC263CF55D1FE6F3554BE8E5A69CE0A9",
+        "OriSongName": "平凡的一天",
+        "Suffix": "(2025纯妹妹巡回演唱会成都站)",
+        "SingerName": "单依纯、毛不易",
+        "Duration": 247,
+        "AlbumName": ""
+      },
+      {
+        "FileHash": "B09E235A6CE485B4BD4D9DA3C23CEB91",
+        "OriSongName": "平凡的一天",
+        "Suffix": "(2026 gapday音乐节贵阳站现场)",
+        "SingerName": "毛不易",
+        "Duration": 233,
+        "AlbumName": ""
+      }
+    ],
+    "expectedHash": "13E782DCAC7C94B25E82FB43E8CB7360"
+  }
+]

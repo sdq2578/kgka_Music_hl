@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/folder_filter.dart';
 import '../models/music_models.dart';
+import '../services/local_lyrics_service.dart';
+import '../services/local_audio_support.dart';
 
 class LocalMusicController extends ChangeNotifier {
   LocalMusicController() {
@@ -18,6 +20,8 @@ class LocalMusicController extends ChangeNotifier {
   List<Song> _rawSongs = [];
   final Set<String> _excludedFolders = {};
   bool _isScanning = false;
+  List<UnsupportedLocalAudio> _skippedFiles = [];
+  String? scanError;
 
   /// 专辑封面缓存（albumId -> bytes）
   final Map<String, Uint8List> _albumArtCache = {};
@@ -28,6 +32,10 @@ class LocalMusicController extends ChangeNotifier {
   bool get hasPermission => _hasPermission;
   List<Song> get songs => _songs;
   bool get isScanning => _isScanning;
+  List<UnsupportedLocalAudio> get skippedFiles => _skippedFiles
+      .where((file) => !_excludedFolders.any(
+          (folder) => FolderFilter.isPathUnderFolder(file.path, folder)))
+      .toList(growable: false);
 
   /// 已排除的文件夹列表（规范化后的绝对路径）。
   Set<String> get excludedFolders => Set.unmodifiable(_excludedFolders);
@@ -139,39 +147,24 @@ class LocalMusicController extends ChangeNotifier {
   Future<void> scanLocalMusic() async {
     if (!Platform.isAndroid) return;
     if (!_hasPermission) return;
+    if (_isScanning) return;
 
     _isScanning = true;
+    scanError = null;
     notifyListeners();
 
     try {
       final List<dynamic> result = await _channel.invokeMethod('getLocalSongs');
-      final List<Song> list = [];
-
-      for (final item in result) {
-        if (item is Map) {
-          final filePath = item['filePath'] as String? ?? '';
-          final title = item['title'] as String? ?? '未知歌曲';
-          final artist = item['artist'] as String? ?? '未知艺人';
-          final durationMs = item['duration'] as int?;
-
-          if (filePath.isNotEmpty) {
-            list.add(Song(
-              id: filePath,
-              title: title,
-              artist: artist,
-              hash: filePath,
-              coverUrl: item['albumArtUri'] as String?,
-              duration: durationMs != null ? Duration(milliseconds: durationMs) : null,
-              source: SongSource.local,
-            ));
-            _recordFolderDisplayName(filePath);
-          }
-        }
+      final parsed = LocalMusicScanResult.fromRows(result);
+      for (final song in parsed.songs) {
+        _recordFolderDisplayName(song.id);
       }
 
-      _rawSongs = list;
+      _rawSongs = parsed.songs;
+      _skippedFiles = parsed.skipped;
       _applyFolderFilter();
     } catch (e) {
+      scanError = '扫描失败，请检查音频访问权限后重试';
       debugPrint('Error scanning local music: $e');
     }
 
@@ -216,10 +209,7 @@ class LocalMusicController extends ChangeNotifier {
   Future<String?> getEmbeddedLyrics(String filePath) async {
     if (!Platform.isAndroid) return null;
     try {
-      return await _channel.invokeMethod<String>(
-        'getEmbeddedLyrics',
-        {'filePath': filePath},
-      );
+      return await compute(readEmbeddedLyricsMetadata, filePath);
     } catch (e) {
       debugPrint('Error getting embedded lyrics: $e');
       return null;

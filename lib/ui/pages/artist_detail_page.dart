@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../widgets/liquid_glass_ui.dart';
 import '../widgets/app_section.dart';
@@ -33,6 +35,15 @@ class ArtistDetailPage extends StatefulWidget {
   State<ArtistDetailPage> createState() => _ArtistDetailPageState();
 }
 
+enum _ArtistSongSort {
+  hot('热门', 'hot'),
+  newest('最新', 'new');
+
+  const _ArtistSongSort(this.label, this.apiValue);
+  final String label;
+  final String apiValue;
+}
+
 class _ArtistDetailPageState extends State<ArtistDetailPage> {
   static const _pageSize = 30;
 
@@ -48,6 +59,11 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
   var _isLoadingMore = false;
   String? _errorMessage;
   String? _loadMoreError;
+  var _sort = _ArtistSongSort.hot;
+  var _loadVersion = 0;
+  var _songsVersion = 0;
+  var _isSongsLoading = false;
+  String? _songsError;
 
   @override
   void initState() {
@@ -65,7 +81,10 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
   }
 
   Future<void> _loadInitial() async {
+    final version = ++_loadVersion;
+    ++_songsVersion;
     setState(() {
+      _resolvedArtistId = null;
       _detail = null;
       _songs.clear();
       _albums.clear();
@@ -75,69 +94,47 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
       _isLoadingMore = false;
       _errorMessage = null;
       _loadMoreError = null;
+      _songsError = null;
     });
 
     try {
       var artistId = widget.artist.id;
 
       // If no ID (e.g. from search results), try to find it by name
-      if (artistId.isEmpty && widget.artist.name.isNotEmpty) {
-        final targetName = widget.artist.name.toLowerCase();
-
-        // Try 1: search songs and match artist name
-        final searchResults = await widget.api.searchSongs(
-          widget.artist.name,
-          pageSize: 10,
-        );
-        for (final song in searchResults) {
-          for (final a in song.artists) {
-            if (a.id.isNotEmpty &&
-                a.name.toLowerCase().contains(targetName)) {
-              artistId = a.id;
-              break;
-            }
+      if ((artistId.isEmpty || artistId == '0') &&
+          widget.artist.name.isNotEmpty) {
+        artistId = '';
+        final targetName = widget.artist.name.trim().toLowerCase();
+        final artists = await widget.api.searchArtists(widget.artist.name);
+        // 不把“某某（翻唱）”或名字包含该歌手的账号当作本人。
+        for (final artist in artists) {
+          if (artist.name.trim().toLowerCase() == targetName) {
+            artistId = artist.id;
+            break;
           }
-          if (artistId.isNotEmpty) break;
         }
-
       }
+      if (!mounted || version != _loadVersion) return;
 
       if (artistId.isEmpty) {
         if (!mounted) return;
         setState(() {
-          _errorMessage = '未找到该歌手';
+          _errorMessage = '酷狗曲库中未找到该歌手，请检查歌曲的歌手信息';
           _isInitialLoading = false;
         });
         return;
       }
 
-      _resolvedArtistId = artistId;
-
-      final results = await Future.wait([
-        widget.api.artistDetail(artistId),
-        widget.api.artistAudios(
-          artistId,
-          page: 1,
-          pageSize: _pageSize,
-          sort: 'hot',
-        ),
-        widget.api.artistAlbums(artistId, pageSize: 20),
-      ]);
-      if (!mounted) return;
-
-      final detail = results[0] as ArtistDetail;
-      final songs = results[1] as List<Song>;
-      final albums = results[2] as List<ArtistAlbum>;
       setState(() {
-        _detail = detail;
-        _songs.addAll(songs);
-        _albums.addAll(albums);
-        _nextPage = 2;
-        _hasMore = songs.length == _pageSize;
+        _resolvedArtistId = artistId;
         _isInitialLoading = false;
       });
+      // 头像或专辑接口失败时仍能打开歌手的歌曲列表。
+      unawaited(_loadDetail(artistId, version));
+      unawaited(_loadAlbums(artistId, version));
+      await _reloadSongs();
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || version != _loadVersion) return;
       setState(() {
         _errorMessage = error.toString();
         _isInitialLoading = false;
@@ -145,8 +142,82 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
     }
   }
 
+  Future<void> _loadDetail(String id, int version) async {
+    try {
+      final detail = await widget.api.artistDetail(id);
+      if (!mounted || version != _loadVersion) return;
+      setState(() => _detail = detail);
+    } catch (_) {
+      // 保留传入的歌手名称和头像。
+    }
+  }
+
+  Future<void> _loadAlbums(String id, int version) async {
+    try {
+      final albums = await widget.api.artistAlbums(id, pageSize: 20);
+      if (!mounted || version != _loadVersion) return;
+      setState(() => _albums.addAll(albums));
+    } catch (_) {
+      // 专辑是可选内容，不阻塞歌曲列表。
+    }
+  }
+
+  void _changeSort(_ArtistSongSort sort) {
+    if (sort == _sort) return;
+    setState(() => _sort = sort);
+    unawaited(_reloadSongs());
+  }
+
+  Future<void> _reloadSongs() async {
+    final id = _resolvedArtistId;
+    if (id == null) return;
+    final version = ++_songsVersion;
+    final sort = _sort.apiValue;
+    setState(() {
+      _nextPage = 1;
+      _hasMore = true;
+      _isSongsLoading = true;
+      _isLoadingMore = false;
+      _songsError = null;
+      _loadMoreError = null;
+    });
+    try {
+      final songs = await widget.api.artistAudios(
+        id,
+        page: 1,
+        pageSize: _pageSize,
+        sort: sort,
+      );
+      if (!mounted || version != _songsVersion) return;
+      setState(() {
+        _songs.clear();
+        _appendSongs(songs);
+        _nextPage = 2;
+        _hasMore = songs.length == _pageSize;
+        _isSongsLoading = false;
+      });
+    } catch (error) {
+      if (!mounted || version != _songsVersion) return;
+      setState(() {
+        _songsError = error.toString();
+        _isSongsLoading = false;
+      });
+    }
+  }
+
+  void _appendSongs(List<Song> songs) {
+    final hashes = _songs.map((song) => song.hash).toSet();
+    _songs.addAll(songs.where((song) => hashes.add(song.hash)));
+  }
+
   void _maybeLoadMore() {
-    if (!_scrollController.hasClients || !_hasMore || _isLoadingMore) {
+    if (!_scrollController.hasClients ||
+        !_hasMore ||
+        _isLoadingMore ||
+        _isInitialLoading ||
+        _isSongsLoading ||
+        _songsError != null ||
+        _loadMoreError != null) {
       return;
     }
 
@@ -157,7 +228,15 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
   }
 
   Future<void> _loadMore() async {
-    if (_isLoadingMore || !_hasMore) return;
+    if (_isLoadingMore ||
+        !_hasMore ||
+        _isInitialLoading ||
+        _isSongsLoading ||
+        _songsError != null ||
+        _resolvedArtistId == null) {
+      return;
+    }
+    final version = _songsVersion;
 
     setState(() {
       _isLoadingMore = true;
@@ -169,18 +248,18 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
         _resolvedArtistId ?? widget.artist.id,
         page: _nextPage,
         pageSize: _pageSize,
-        sort: 'hot',
+        sort: _sort.apiValue,
       );
-      if (!mounted) return;
+      if (!mounted || version != _songsVersion) return;
 
       setState(() {
-        _songs.addAll(songs);
+        _appendSongs(songs);
         _nextPage++;
         _hasMore = songs.length == _pageSize;
         _isLoadingMore = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || version != _songsVersion) return;
       setState(() {
         _loadMoreError = error.toString();
         _isLoadingMore = false;
@@ -223,107 +302,138 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
           scrolledUnderElevation: 0,
           title: const SizedBox.shrink(),
         ),
-      body: AdaptiveContentPadding(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Positioned.fill(
-              child: CustomScrollView(
-                controller: _scrollController,
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: _ArtistHeader(detail: _detail, fallback: widget.artist),
-                  ),
-                  if (_isInitialLoading)
-                    const _ArtistDetailSkeleton()
-                  else if (_errorMessage case final message?)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: _ArtistDetailError(
-                        message: message,
-                        onRetry: _loadInitial,
-                      ),
-                    )
-                  else ...[
-                    if (_albums.isNotEmpty)
-                      SliverToBoxAdapter(
-                        child: _ArtistAlbumSection(
-                          albums: _albums,
-                          onTap: _openAlbum,
-                        ),
-                      ),
+        body: AdaptiveContentPadding(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: CustomScrollView(
+                  controller: _scrollController,
+                  slivers: [
                     SliverToBoxAdapter(
-                      child: _SongSectionHeader(
-                        count: _songs.length,
-                        onPlayAll: _songs.isEmpty
-                            ? null
-                            : () => widget.player.playSong(
-                                _songs.first,
-                                queue: List<Song>.of(_songs),
-                              ),
+                      child: _ArtistHeader(
+                        detail: _detail,
+                        fallback: widget.artist,
                       ),
                     ),
-                    if (_songs.isEmpty)
-                      const SliverFillRemaining(
+                    if (_isInitialLoading)
+                      const _ArtistDetailSkeleton()
+                    else if (_errorMessage case final message?)
+                      SliverFillRemaining(
                         hasScrollBody: false,
-                        child: _EmptyArtistSongs(),
+                        child: _ArtistDetailError(
+                          message: message,
+                          onRetry: _loadInitial,
+                        ),
                       )
                     else ...[
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                        sliver: SliverList.separated(
-                          itemCount: _songs.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 2),
-                          itemBuilder: (context, index) {
-                            final song = _songs[index];
-                            return _ArtistSongRow(
-                              song: song,
-                              auth: widget.auth,
-                              player: widget.player,
-                              onTap: () => widget.player.playSong(
-                                song,
-                                queue: List<Song>.of(_songs),
-                              ),
-                            );
-                          },
+                      if (_albums.isNotEmpty)
+                        SliverToBoxAdapter(
+                          child: _ArtistAlbumSection(
+                            albums: _albums,
+                            onTap: _openAlbum,
+                          ),
                         ),
-                      ),
                       SliverToBoxAdapter(
-                        child: _ArtistLoadMoreFooter(
-                          hasMore: _hasMore,
-                          isLoading: _isLoadingMore,
-                          errorMessage: _loadMoreError,
-                          onRetry: _loadMore,
+                        child: _SongSectionHeader(
+                          count: _songs.length,
+                          sort: _sort,
+                          loading: _isSongsLoading,
+                          onSortChanged: _changeSort,
+                          onPlayAll: _songs.isEmpty || _isSongsLoading
+                              ? null
+                              : () => widget.player.playSong(
+                                  _songs.first,
+                                  queue: List<Song>.of(_songs),
+                                ),
                         ),
                       ),
-                      // 底部留白：播放中时为 MiniPlayer 预留空间，
-                      // 防止卡片遮挡导致用户点不到最底部的几首歌。
-                      SliverToBoxAdapter(
-                        child: AnimatedBuilder(
-                          animation: widget.player,
-                          builder: (context, _) {
-                            final hasSong = widget.player.currentSong != null;
-                            return SizedBox(height: hasSong ? miniPlayerSpace : 0);
-                          },
+                      if (_isSongsLoading && _songs.isEmpty)
+                        const SliverToBoxAdapter(
+                          child: Padding(
+                            padding: EdgeInsets.all(32),
+                            child: Center(child: CircularProgressIndicator()),
+                          ),
                         ),
-                      ),
+                      if (_songsError case final message?)
+                        SliverToBoxAdapter(
+                          child: _ArtistDetailError(
+                            message: _songs.isEmpty
+                                ? message
+                                : '切换失败，仍显示上次结果。$message',
+                            onRetry: _reloadSongs,
+                          ),
+                        ),
+                      if (!_isSongsLoading &&
+                          _songsError == null &&
+                          _songs.isEmpty)
+                        const SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: _EmptyArtistSongs(),
+                        ),
+                      if (_songs.isNotEmpty) ...[
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                          sliver: SliverList.separated(
+                            itemCount: _songs.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 2),
+                            itemBuilder: (context, index) {
+                              final song = _songs[index];
+                              return IgnorePointer(
+                                ignoring: _isSongsLoading,
+                                child: Opacity(
+                                  opacity: _isSongsLoading ? .55 : 1,
+                                  child: _ArtistSongRow(
+                                    song: song,
+                                    auth: widget.auth,
+                                    player: widget.player,
+                                    onTap: () => widget.player.playSong(
+                                      song,
+                                      queue: List<Song>.of(_songs),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        if (!_isSongsLoading && _songsError == null)
+                          SliverToBoxAdapter(
+                            child: _ArtistLoadMoreFooter(
+                              hasMore: _hasMore,
+                              isLoading: _isLoadingMore,
+                              errorMessage: _loadMoreError,
+                              onRetry: _loadMore,
+                            ),
+                          ),
+                        // 底部留白：播放中时为 MiniPlayer 预留空间，
+                        // 防止卡片遮挡导致用户点不到最底部的几首歌。
+                        SliverToBoxAdapter(
+                          child: AnimatedBuilder(
+                            animation: widget.player,
+                            builder: (context, _) {
+                              final hasSong = widget.player.currentSong != null;
+                              return SizedBox(
+                                height: hasSong ? miniPlayerSpace : 0,
+                              );
+                            },
+                          ),
+                        ),
+                      ],
                     ],
                   ],
-                ],
+                ),
               ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: bottomInset + 16,
-              child: MiniPlayer(
-                player: widget.player,
-                auth: widget.auth,
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: bottomInset + 16,
+                child: MiniPlayer(player: widget.player, auth: widget.auth),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -406,7 +516,7 @@ class _ArtistHeader extends StatelessWidget {
                       child: Text(
                         detail?.birthday?.isNotEmpty == true
                             ? '生日 ${detail!.birthday}'
-                            : '歌手 ID ${detail?.id ?? fallback.id}',
+                            : '酷狗曲库',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: Colors.white.withValues(alpha: .88),
                           fontWeight: FontWeight.w700,
@@ -467,14 +577,11 @@ class _ArtistAlbumSection extends StatelessWidget {
       itemWidth: 120,
       topPadding: 4,
       headerPadding: const EdgeInsets.fromLTRB(18, 0, 18, 0),
-      itemBuilder: (context, album) => _ArtistAlbumCard(
-        album: album,
-        onTap: () => onTap(album),
-      ),
+      itemBuilder: (context, album) =>
+          _ArtistAlbumCard(album: album, onTap: () => onTap(album)),
     );
   }
 }
-
 
 class _ArtistAlbumCard extends StatelessWidget {
   const _ArtistAlbumCard({required this.album, required this.onTap});
@@ -522,10 +629,19 @@ class _ArtistAlbumCard extends StatelessWidget {
 }
 
 class _SongSectionHeader extends StatelessWidget {
-  const _SongSectionHeader({required this.count, required this.onPlayAll});
+  const _SongSectionHeader({
+    required this.count,
+    required this.onPlayAll,
+    required this.sort,
+    required this.loading,
+    required this.onSortChanged,
+  });
 
   final int count;
   final VoidCallback? onPlayAll;
+  final _ArtistSongSort sort;
+  final bool loading;
+  final ValueChanged<_ArtistSongSort> onSortChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -533,24 +649,47 @@ class _SongSectionHeader extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Text(
-              count == 0 ? '歌曲' : '热门歌曲 $count',
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  count == 0 ? '歌曲' : '歌曲 · 已加载 $count 首',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: onPlayAll,
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: const Text('播放'),
+                style: TextButton.styleFrom(
+                  foregroundColor: colorScheme.primary,
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+            ],
           ),
-          TextButton.icon(
-            onPressed: onPlayAll,
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text('播放'),
-            style: TextButton.styleFrom(
-              foregroundColor: colorScheme.primary,
-              visualDensity: VisualDensity.compact,
-            ),
+          const SizedBox(height: 8),
+          SegmentedButton<_ArtistSongSort>(
+            segments: [
+              for (final value in _ArtistSongSort.values)
+                ButtonSegment(
+                  value: value,
+                  label: Text(value.label),
+                  tooltip: value == _ArtistSongSort.hot ? '按热度排序' : '按最新发布排序',
+                ),
+            ],
+            selected: {sort},
+            onSelectionChanged: (selection) => onSortChanged(selection.single),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 3,
+            child: loading ? const LinearProgressIndicator() : null,
           ),
         ],
       ),
@@ -628,18 +767,18 @@ class _ArtistSongRow extends StatelessWidget {
                       active
                           ? MarqueeText(
                               text: song.title,
-                              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                                color: activeColor,
-                                fontWeight: FontWeight.w800,
-                              ),
+                              style: Theme.of(context).textTheme.titleSmall
+                                  ?.copyWith(
+                                    color: activeColor,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                             )
                           : Text(
                               song.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w800,
-                              ),
+                              style: Theme.of(context).textTheme.titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800),
                             ),
                       const SizedBox(height: 3),
                       Text(
