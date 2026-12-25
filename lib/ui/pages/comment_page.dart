@@ -2,14 +2,36 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../models/music_models.dart';
+import '../../services/comment_models.dart';
 import '../../services/comment_sort.dart';
+import '../../services/kugou_comment_service.dart';
 import '../../services/music_api.dart';
+import '../../services/netease_comment_service.dart';
+
+enum _CommentFeed {
+  kugouDefault('酷狗默认'),
+  kugouHot('酷狗热门'),
+  neteaseHot('网易云热门');
+
+  const _CommentFeed(this.label);
+  final String label;
+}
 
 class CommentPage extends StatefulWidget {
-  const CommentPage({super.key, required this.api, required this.mixsongid});
+  const CommentPage({
+    super.key,
+    required this.api,
+    required this.mixsongid,
+    this.song,
+    this.kugouHotService,
+    this.neteaseCommentService,
+  });
 
   final MusicApi api;
   final String mixsongid;
+  final Song? song;
+  final MusicCommentService? kugouHotService;
+  final MusicCommentService? neteaseCommentService;
 
   @override
   State<CommentPage> createState() => _CommentPageState();
@@ -20,6 +42,10 @@ class _CommentPageState extends State<CommentPage> {
 
   final _scrollController = ScrollController();
   final _comments = <MusicCommentItem>[];
+  late final MusicCommentService _kugouHotService =
+      widget.kugouHotService ?? KugouCommentService();
+  late final MusicCommentService _neteaseService =
+      widget.neteaseCommentService ?? NeteaseCommentService();
 
   var _isLoading = true;
   var _isLoadingMore = false;
@@ -30,6 +56,70 @@ class _CommentPageState extends State<CommentPage> {
   int? _total;
   var _requestVersion = 0;
   var _sort = CommentSort.recommended;
+  var _feed = _CommentFeed.kugouDefault;
+
+  bool get _hasNeteaseSong =>
+      widget.song?.source == SongSource.netease &&
+      (widget.song?.id.isNotEmpty ?? false);
+
+  Song _effectiveSong() {
+    if (widget.song != null) return widget.song!;
+    return Song(
+      id: widget.mixsongid,
+      hash: widget.mixsongid,
+      title: '',
+      artist: '',
+      duration: Duration.zero,
+    );
+  }
+
+  MusicCommentItem _fromServiceComment(CommentItem item) {
+    return MusicCommentItem(
+      id: int.tryParse(item.id) ?? 0,
+      userName: item.userName,
+      userPic: item.avatar,
+      content: item.content,
+      addtime: item.time,
+      like: CommentLikeInfo(count: item.likedCount, likenum: item.likedCount),
+    );
+  }
+
+  Future<MusicCommentResponse> _fetchFeedPage(int page) async {
+    switch (_feed) {
+      case _CommentFeed.kugouDefault:
+        return widget.api.musicComments(
+          widget.mixsongid,
+          page: page,
+          pageSize: _pageSize,
+        );
+      case _CommentFeed.kugouHot:
+        final result = await _kugouHotService.fetchComments(
+          song: _effectiveSong(),
+          kind: CommentKind.hot,
+          page: page,
+          pageSize: _pageSize,
+        );
+        return MusicCommentResponse(
+          status: 1,
+          count: result.total,
+          maxPage: result.maxPage,
+          list: result.comments.map(_fromServiceComment).toList(),
+        );
+      case _CommentFeed.neteaseHot:
+        final result = await _neteaseService.fetchComments(
+          song: widget.song!,
+          kind: CommentKind.hot,
+          page: page,
+          pageSize: _pageSize,
+        );
+        return MusicCommentResponse(
+          status: 1,
+          count: result.total,
+          maxPage: result.maxPage,
+          list: result.comments.map(_fromServiceComment).toList(),
+        );
+    }
+  }
 
   @override
   void initState() {
@@ -66,11 +156,7 @@ class _CommentPageState extends State<CommentPage> {
     });
 
     try {
-      final data = await widget.api.musicComments(
-        widget.mixsongid,
-        page: 1,
-        pageSize: _pageSize,
-      );
+      final data = await _fetchFeedPage(1);
       if (!mounted || version != _requestVersion) return;
       final list = data.list ?? const [];
       setState(() {
@@ -117,11 +203,7 @@ class _CommentPageState extends State<CommentPage> {
     });
 
     try {
-      final data = await widget.api.musicComments(
-        widget.mixsongid,
-        page: page,
-        pageSize: _pageSize,
-      );
+      final data = await _fetchFeedPage(page);
       if (!mounted || version != _requestVersion) return;
       final list = data.list ?? const [];
       setState(() {
@@ -172,6 +254,21 @@ class _CommentPageState extends State<CommentPage> {
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
 
+  void _changeFeed(_CommentFeed feed) {
+    if (_feed == feed) return;
+    setState(() {
+      _feed = feed;
+      _sort = CommentSort.recommended;
+    });
+    _loadInitial();
+  }
+
+  String get _sourceLabel => switch (_feed) {
+    _CommentFeed.kugouDefault => '酷狗音乐',
+    _CommentFeed.kugouHot => '酷狗热门评论',
+    _CommentFeed.neteaseHot => '网易云热门评论',
+  };
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -201,30 +298,57 @@ class _CommentPageState extends State<CommentPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '来源：酷狗音乐 · 已加载 ${_comments.length} 条${_total == null ? '' : ' / 共 $_total 条'}',
+                    '来源：$_sourceLabel · 已加载 ${_comments.length} 条${_total == null ? '' : ' / 共 $_total 条'}',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
+                    runSpacing: 6,
                     children: [
-                      for (final sort in CommentSort.values)
+                      ChoiceChip(
+                        label: Text(_CommentFeed.kugouDefault.label),
+                        selected: _feed == _CommentFeed.kugouDefault,
+                        onSelected: (_) =>
+                            _changeFeed(_CommentFeed.kugouDefault),
+                      ),
+                      ChoiceChip(
+                        label: Text(_CommentFeed.kugouHot.label),
+                        selected: _feed == _CommentFeed.kugouHot,
+                        onSelected: (_) => _changeFeed(_CommentFeed.kugouHot),
+                      ),
+                      if (_hasNeteaseSong)
                         ChoiceChip(
-                          label: Text(sort.label),
-                          selected: _sort == sort,
-                          onSelected: (_) => _changeSort(sort),
+                          label: Text(_CommentFeed.neteaseHot.label),
+                          selected: _feed == _CommentFeed.neteaseHot,
+                          onSelected: (_) =>
+                              _changeFeed(_CommentFeed.neteaseHot),
                         ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _sort == CommentSort.recommended
-                        ? '按酷狗返回顺序显示'
-                        : '仅对已加载的评论排序，加载更多可扩大范围',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  if (_feed == _CommentFeed.kugouDefault) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final sort in CommentSort.values)
+                          ChoiceChip(
+                            label: Text(sort.label),
+                            selected: _sort == sort,
+                            onSelected: (_) => _changeSort(sort),
+                          ),
+                      ],
                     ),
-                  ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _sort == CommentSort.recommended
+                          ? '按酷狗返回顺序显示'
+                          : '仅对已加载的评论排序，加载更多可扩大范围',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

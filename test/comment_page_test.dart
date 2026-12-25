@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kgka_music_hl/core/api_client.dart';
 import 'package:kgka_music_hl/models/music_models.dart';
+import 'package:kgka_music_hl/services/comment_models.dart';
 import 'package:kgka_music_hl/services/comment_sort.dart';
 import 'package:kgka_music_hl/services/music_api.dart';
 import 'package:kgka_music_hl/ui/pages/comment_page.dart';
@@ -239,4 +240,91 @@ void main() {
     expect(displayedComments(tester), ['评论-5']);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('switches between Kugou default, Kugou hot, and NetEase hot feeds', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(393, 852));
+    final client = ApiClient();
+    final api = CommentApi(client)
+      ..load = (_) async => MusicCommentResponse(list: sample, count: 3, maxPage: 1);
+    final kugouHot = _FakeCommentService('酷狗热评-1', 999);
+    final neteaseHot = _FakeCommentService('网易热评-1', 888);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      client.close();
+      await tester.binding.setSurfaceSize(null);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CommentPage(
+          api: api,
+          mixsongid: 'test-song',
+          song: const Song(
+            id: '12345',
+            hash: 'ne_12345',
+            title: 'NE',
+            artist: 'Artist',
+            duration: Duration(minutes: 3),
+            source: SongSource.netease,
+          ),
+          kugouHotService: kugouHot,
+          neteaseCommentService: neteaseHot,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(displayedComments(tester), ['评论-1', '评论-2', '评论-3']);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, '酷狗热门'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('来源：酷狗热门评论'), findsOneWidget);
+    expect(find.text('酷狗热评-1'), findsOneWidget);
+    expect(find.text('999'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, '网易云热门'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('来源：网易云热门评论'), findsOneWidget);
+    expect(find.text('网易热评-1'), findsOneWidget);
+    expect(find.text('888'), findsOneWidget);
+  });
+}
+
+class _FakeCommentService implements MusicCommentService {
+  _FakeCommentService(this.content, this.likes);
+  final String content;
+  final int likes;
+
+  @override
+  List<CommentTab> get tabs => const [CommentTab(CommentKind.hot, '热门')];
+
+  @override
+  Future<CommentPageData> fetchComments({
+    required Song song,
+    required CommentKind kind,
+    required int page,
+    required int pageSize,
+  }) async => CommentPageData(
+    comments: [
+      CommentItem(
+        id: '100',
+        content: content,
+        userName: '热评用户',
+        likedCount: likes,
+        time: '2026-12-01 10:00:00',
+      ),
+    ],
+    total: 1,
+    page: page,
+    pageSize: pageSize,
+  );
+
+  @override
+  Future<List<CommentItem>> fetchReplies({
+    required Song song,
+    required CommentItem comment,
+    required int page,
+    required int pageSize,
+  }) async => const [];
+
+  @override
+  void dispose() {}
 }

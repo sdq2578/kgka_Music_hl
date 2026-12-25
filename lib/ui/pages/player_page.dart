@@ -2732,7 +2732,11 @@ class _CommentEntry extends StatelessWidget {
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) =>
-                            CommentPage(api: player.api, mixsongid: mixsongid),
+                            CommentPage(
+                              api: player.api,
+                              mixsongid: mixsongid,
+                              song: player.currentSong,
+                            ),
                       ),
                     );
                   },
