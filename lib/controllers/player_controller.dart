@@ -133,9 +133,12 @@ class PlayerController extends ChangeNotifier {
       state,
     ) {
       if (state == ProcessingState.completed) {
-        if (!_isChangingSource) {
+        if (!_isChangingSource && !_completionConsumed) {
           unawaited(_handleCompleted());
         }
+      } else {
+        // 状态离开 completed：下一次播完应当能再次触发切歌。
+        _completionConsumed = false;
       }
     });
     _androidAudioSessionSub = audioPlayer.androidAudioSessionIdStream.listen((
@@ -205,6 +208,7 @@ class PlayerController extends ChangeNotifier {
   bool _isSeeking = false;
   bool _isScrubbing = false;
   bool _isHandlingCompletion = false;
+  bool _completionConsumed = false;
   bool _isPersonalFmActive = false;
   bool _isLoadingPersonalFm = false;
   int _personalFmRequestSerial = 0;
@@ -1329,6 +1333,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> _handleCompleted() async {
     if (_isHandlingCompletion ||
+        _completionConsumed ||
         currentSong == null ||
         isPreparing ||
         !_audioHandler.sourceReady ||
@@ -1338,6 +1343,7 @@ class PlayerController extends ChangeNotifier {
     final requestSerial = _playbackRequestSerial;
     if (_completedSongHash == currentSong!.hash) return;
     _isHandlingCompletion = true;
+    _completionConsumed = true;
     _completionFallbackTimer?.cancel();
     _completedSongHash = currentSong!.hash;
 
