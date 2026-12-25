@@ -1054,6 +1054,48 @@ class MusicApi {
         .toList();
   }
 
+  /// 解析网易云歌曲的播放/下载地址（免登录，只覆盖免费全曲）。
+  ///
+  /// 走独立 wyy 服务器的 `/song/url`：
+  /// - 免费全曲返回完整直链；
+  /// - VIP/版权曲返回 null 或 ≤120 秒试听片段（`freeTrialInfo.end`），此时返回 null，
+  ///   不再回落到旧的 163 外链。
+  Future<PlayUrl?> neteaseSongUrl(
+    Song song, {
+    AudioQuality quality = AudioQuality.standard,
+  }) async {
+    final songId = song.id.isNotEmpty && !song.id.startsWith('ne_')
+        ? song.id
+        : (song.hash.startsWith('ne_') ? song.hash.substring(3) : song.id);
+    if (songId.isEmpty) return null;
+
+    final br = switch (quality) {
+      AudioQuality.lossless => 999000,
+      AudioQuality.high => 320000,
+      AudioQuality.standard => 128000,
+    };
+
+    try {
+      final uri = Uri.parse('https://wyy.music.api.hoilai.cn').replace(
+        queryParameters: {'id': songId, 'br': '$br'},
+        path: '/song/url',
+      );
+      final raw = await _client.getRaw(uri);
+      final items = asList(raw is Map ? raw['data'] : raw);
+      if (items.isEmpty || items.first is! Map) return null;
+      final item = asMap(items.first);
+      final url = asString(item['url']) ?? '';
+      if (url.isEmpty) return null;
+      final trial = asMap(item['freeTrialInfo']);
+      final trialEnd = asInt(trial['end']);
+      final isTrial = trialEnd != null && trialEnd > 0 && trialEnd <= 120;
+      if (isTrial) return null;
+      return PlayUrl(url: url, hash: song.hash);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 搜索网易云歌曲。
   ///
   /// 使用独立的网易云 API（`wyy.music.api.hoilai.cn`）：

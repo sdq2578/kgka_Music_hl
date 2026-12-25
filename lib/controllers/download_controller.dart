@@ -282,7 +282,9 @@ class DownloadController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final playUrl = await _api.songUrl(song, quality: quality);
+      final playUrl = song.source == SongSource.netease
+          ? await _resolveNeteaseDownloadUrl(song, quality)
+          : await _api.songUrl(song, quality: quality);
       if (playUrl.url.isEmpty) {
         throw Exception('这首歌暂时没有可播放地址');
       }
@@ -335,7 +337,9 @@ class DownloadController extends ChangeNotifier {
         notifyListeners();
 
         try {
-          final playUrl = await _api.songUrl(song, quality: quality);
+          final playUrl = song.source == SongSource.netease
+              ? await _resolveNeteaseDownloadUrl(song, quality)
+              : await _api.songUrl(song, quality: quality);
           if (playUrl.url.isEmpty) {
             _downloads[hash] = DownloadEntry(
               song: song,
@@ -491,6 +495,17 @@ class DownloadController extends ChangeNotifier {
     } catch (_) {
       // 播放缓存失败静默忽略
     }
+  }
+
+  Future<PlayUrl> _resolveNeteaseDownloadUrl(
+    Song song,
+    AudioQuality quality,
+  ) async {
+    final url = await _api.neteaseSongUrl(song, quality: quality);
+    if (url == null || url.url.isEmpty) {
+      return const PlayUrl(url: '', hash: '');
+    }
+    return url;
   }
 
   /// 清空所有播放缓存。

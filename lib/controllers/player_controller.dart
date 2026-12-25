@@ -733,11 +733,14 @@ class PlayerController extends ChangeNotifier {
       return _api.cloudSongUrl(song);
     }
     if (song.source == SongSource.netease) {
-      // 网易云歌曲使用外链播放地址
-      return PlayUrl(
-        url: 'https://music.163.com/song/media/outer/url?id=${song.id}.mp3',
-        hash: song.hash,
+      final neteaseUrl = await _api.neteaseSongUrl(
+        song,
+        quality: audioQuality,
       );
+      if (neteaseUrl != null && neteaseUrl.url.isNotEmpty) {
+        return neteaseUrl;
+      }
+      throw Exception('该歌曲为网易 VIP/版权曲目，暂不支持播放');
     }
 
     try {
@@ -1453,10 +1456,11 @@ class PlayerController extends ChangeNotifier {
         if (song.isCloudDrive) {
           playUrl = await _api.cloudSongUrl(song);
         } else if (song.source == SongSource.netease) {
-          playUrl = PlayUrl(
-            url: 'https://music.163.com/song/media/outer/url?id=${song.id}.mp3',
-            hash: song.hash,
+          final neteaseUrl = await _api.neteaseSongUrl(
+            song,
+            quality: audioQuality,
           );
+          playUrl = neteaseUrl ?? const PlayUrl(url: '', hash: '');
         } else {
           playUrl = await _api.songUrl(
             song,
