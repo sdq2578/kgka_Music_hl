@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../widgets/liquid_glass_ui.dart';
 import '../widgets/app_section.dart';
@@ -15,6 +16,7 @@ import '../../core/pinyin_utils.dart';
 import '../../models/music_models.dart';
 import '../../services/cache_service.dart';
 import '../../services/music_api.dart';
+import '../../services/playlist_export.dart';
 import '../widgets/artwork.dart';
 import '../widgets/playlist_artwork.dart';
 import '../widgets/playlist_cover_editor.dart';
@@ -902,8 +904,38 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   }
 
   /// 显示歌单操作 BottomSheet（收藏/删除/取消收藏）。
+  Future<void> _exportPlaylistTxt() async {
+    if (_songs.isEmpty) {
+      Toast.show('当前歌单暂无可导出的歌曲');
+      return;
+    }
+    try {
+      final savedUri = await FilePicker.saveFile(
+        fileName: playlistExportFileName(_currentPlaylist.title),
+        bytes: encodePlaylistExport(_songs),
+        mimeType: 'text/plain',
+        dialogTitle: '导出歌单',
+      );
+      if (mounted && savedUri != null) {
+        Toast.success('已导出 ${_songs.length} 首歌曲');
+      }
+    } catch (error) {
+      debugPrint('Playlist export failed: $error');
+      if (mounted) Toast.error('歌单导出失败，请重试');
+    }
+  }
+
   void _showPlaylistActionSheet() {
     final options = <_ActionOption>[];
+    if (_songs.isNotEmpty) {
+      options.add(
+        _ActionOption(
+          icon: Icons.file_download_outlined,
+          title: '导出歌单 (TXT)',
+          onTap: _exportPlaylistTxt,
+        ),
+      );
+    }
     if (_canEditCover) {
       options.add(
         _ActionOption(
@@ -1192,11 +1224,12 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                                 ),
                               ),
                             )
-                          else if (!widget.readOnly &&
-                              (_canEditCover ||
-                                  (!_isAlbum && !_isInLibrary) ||
-                                  (_isInLibrary &&
-                                      !_libraryPlaylist.isLikedPlaylist)))
+                          else if (_songs.isNotEmpty ||
+                              (!widget.readOnly &&
+                                  (_canEditCover ||
+                                      (!_isAlbum && !_isInLibrary) ||
+                                      (_isInLibrary &&
+                                          !_libraryPlaylist.isLikedPlaylist))))
                             IconButton(
                               tooltip: '更多',
                               onPressed: _showPlaylistActionSheet,
