@@ -1115,7 +1115,7 @@ class _LandscapeLyricPanelState extends State<_LandscapeLyricPanel> {
     _lastPreparing = widget.player.isPreparing;
     _lyricController = LyricController();
     _lyricController.setOnTapLineCallback((position) {
-      widget.player.seek(position);
+      widget.player.seekToLyricTime(position);
     });
     _lyricController.isSelectingNotifier.addListener(_onSelectingChanged);
     // 车机全屏布局下，歌词并非由父级 rebuild 传入（_PlayerPage 仅在
@@ -1200,7 +1200,7 @@ class _LandscapeLyricPanelState extends State<_LandscapeLyricPanel> {
     if (!mounted || widget.player.isScrubbing) {
       return;
     }
-    _lyricController.setProgress(widget.player.smoothPosition);
+    _lyricController.setProgress(widget.player.lyricPosition);
   }
 
   @override
@@ -1570,7 +1570,7 @@ class _PosterLyricPreviewState extends State<_PosterLyricPreview> {
   @override
   void initState() {
     super.initState();
-    _positionNotifier.value = widget.player.smoothPosition;
+    _positionNotifier.value = widget.player.lyricPosition;
     _ticker = Ticker(_onTick);
     widget.player.addListener(_syncTicker);
     _syncTicker();
@@ -1584,7 +1584,7 @@ class _PosterLyricPreviewState extends State<_PosterLyricPreview> {
       widget.player.addListener(_syncTicker);
     }
     if (!widget.player.isScrubbing) {
-      _positionNotifier.value = widget.player.smoothPosition;
+      _positionNotifier.value = widget.player.lyricPosition;
     }
     _syncTicker();
   }
@@ -1616,7 +1616,7 @@ class _PosterLyricPreviewState extends State<_PosterLyricPreview> {
     }
     final lyrics = widget.player.lyrics;
     if (lyrics.isEmpty) return;
-    final newPos = widget.player.smoothPosition;
+    final newPos = widget.player.lyricPosition;
     _positionNotifier.value = newPos;
     final newIndex = _activeLyricIndexFor(lyrics, newPos);
     // 只有换行时才调用 setState 重建组件树，避免卡拉OK逐字进度每帧全量 rebuild
@@ -2001,7 +2001,7 @@ class _LyricViewportState extends State<_LyricViewport> {
     super.initState();
     _lyricController = LyricController();
     _lyricController.setOnTapLineCallback((position) {
-      widget.player.seek(position);
+      widget.player.seekToLyricTime(position);
     });
     _lyricController.isSelectingNotifier.addListener(_onSelectingChanged);
     _syncLyrics();
@@ -2057,7 +2057,7 @@ class _LyricViewportState extends State<_LyricViewport> {
   void _syncTicker() {
     // Seek and pause notifications must update even when the ticker is stopped.
     if (widget.isPageVisible && !_isUserSelecting) {
-      _lyricController.setProgress(widget.player.smoothPosition);
+      _lyricController.setProgress(widget.player.lyricPosition);
     }
     final shouldTick =
         widget.isPageVisible &&
@@ -2076,7 +2076,7 @@ class _LyricViewportState extends State<_LyricViewport> {
     if (!mounted || widget.player.isScrubbing) {
       return;
     }
-    _lyricController.setProgress(widget.player.smoothPosition);
+    _lyricController.setProgress(widget.player.lyricPosition);
   }
 
   @override

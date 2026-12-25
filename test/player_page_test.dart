@@ -59,6 +59,15 @@ class PreviewPlayer extends ChangeNotifier implements PlayerController {
   final positionNotifier = ValueNotifier(const Duration(seconds: 30));
   @override
   Duration get smoothPosition => positionNotifier.value;
+
+  @override
+  int get lyricOffsetMs => 0;
+
+  @override
+  Duration get lyricPosition => smoothPosition;
+
+  @override
+  Future<void> seekToLyricTime(Duration lyricTime) => seek(lyricTime);
   @override
   Duration get duration => const Duration(seconds: 100);
   @override

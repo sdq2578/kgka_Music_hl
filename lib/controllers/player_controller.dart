@@ -62,6 +62,8 @@ class PlayerController extends ChangeNotifier {
       'settings.bluetooth_lyrics_enabled';
   static const _keepScreenOnSettingKey = 'settings.keep_screen_on';
   static const _lyricBlurSettingKey = 'settings.lyric_blur_enabled';
+  static const _songLyricOffsetsSettingKey = 'settings.song_lyric_offsets_ms';
+  static const int maxLyricOffsetMs = 5000;
   static const _queueKey = 'playback.queue';
   static const _currentSongKey = 'playback.current_song';
   static const _currentPositionKey = 'playback.current_position';
@@ -99,9 +101,7 @@ class PlayerController extends ChangeNotifier {
       }
       _maybeCompleteFromPosition(value);
       _maybeStopClimaxPreview(value);
-      _maybeSyncDesktopLyricFromPosition();
-      _syncSuperLyricFromPosition();
-      _syncBluetoothLyricsFromPosition();
+      _syncLyricsFromPosition();
       // position 高频变化仅推送到 positionNotifier，避免全量广播触发整页 rebuild
     });
     // Send timing anchors; Android animates karaoke progress at display refresh.
@@ -232,6 +232,7 @@ class PlayerController extends ChangeNotifier {
   bool addListeningTimeEnabled = true;
   bool keepScreenOnEnabled = false;
   bool lyricBlurEnabled = false;
+  final Map<String, int> _songLyricOffsets = {};
   AudioQuality audioQuality = AudioQuality.standard;
 
   bool get isPersonalFmActive => _isPersonalFmActive;
@@ -342,13 +343,71 @@ class PlayerController extends ChangeNotifier {
     return queue.indexWhere((item) => item.hash == song.hash);
   }
 
+  String? _lyricOffsetKeyFor(Song? song) {
+    if (song == null) return null;
+    if (song.hash.isNotEmpty) return song.hash;
+    if (song.id.isNotEmpty) return song.id;
+    return null;
+  }
+
+  /// 当前歌曲的歌词快慢补偿（毫秒）：正值延后显示，负值提前显示，范围 ±5000ms。
+  int get lyricOffsetMs {
+    final key = _lyricOffsetKeyFor(currentSong);
+    if (key == null) return 0;
+    return (_songLyricOffsets[key] ?? 0).clamp(
+      -maxLyricOffsetMs,
+      maxLyricOffsetMs,
+    );
+  }
+
+  /// 应用当前歌曲偏移补偿后的歌词播放位置，供所有歌词渲染与推送通道共用。
+  Duration get lyricPosition {
+    final shifted = smoothPosition - Duration(milliseconds: lyricOffsetMs);
+    return shifted < Duration.zero ? Duration.zero : shifted;
+  }
+
+  /// 设置当前歌曲的歌词偏移补偿（毫秒，范围 ±[maxLyricOffsetMs]），按单曲独立记忆。
+  Future<void> setLyricOffsetMs(int offsetMs) async {
+    final key = _lyricOffsetKeyFor(currentSong);
+    if (key == null) return;
+    final clamped = offsetMs.clamp(-maxLyricOffsetMs, maxLyricOffsetMs);
+    final current = _songLyricOffsets[key] ?? 0;
+    if (current == clamped) return;
+    if (clamped == 0) {
+      _songLyricOffsets.remove(key);
+    } else {
+      _songLyricOffsets[key] = clamped;
+    }
+    // 暂停态下没有连续位置流，立即刷新桌面歌词/SuperLyric/车载蓝牙歌词。
+    _syncLyricsFromPosition();
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _songLyricOffsetsSettingKey,
+        jsonEncode(_songLyricOffsets),
+      );
+    } catch (_) {}
+  }
+
+  /// 按增量快捷微调当前歌曲的歌词快慢（如 -1000 / -500 / +500 / +1000）。
+  Future<void> adjustLyricOffsetMs(int deltaMs) {
+    return setLyricOffsetMs(lyricOffsetMs + deltaMs);
+  }
+
+  /// 点击歌词行跳转时反向补偿当前歌曲的歌词偏移，避免选句与实际发音错位。
+  Future<void> seekToLyricTime(Duration lyricTime) {
+    return seek(lyricTime + Duration(milliseconds: lyricOffsetMs));
+  }
+
   int get activeLyricIndex {
     if (lyrics.isEmpty) {
       return -1;
     }
+    final targetPos = lyricPosition;
     var index = 0;
     for (var i = 0; i < lyrics.length; i++) {
-      if (smoothPosition >= lyrics[i].time) {
+      if (targetPos >= lyrics[i].time) {
         index = i;
       } else {
         break;
@@ -1231,6 +1290,7 @@ class PlayerController extends ChangeNotifier {
         return;
       }
       _setPositionBase(target, playing: isPlaying);
+      _syncLyricsFromPosition();
       notifyListeners();
     } finally {
       if (serial == _seekSerial) {
@@ -1674,6 +1734,13 @@ class PlayerController extends ChangeNotifier {
   int _lastBluetoothLyricIndex = -1;
   bool _lastBluetoothPlaying = false;
 
+  /// 统一刷新各歌词输出通道（暂停态调整偏移或 seek 后也能立即生效）。
+  void _syncLyricsFromPosition() {
+    _maybeSyncDesktopLyricFromPosition();
+    _syncSuperLyricFromPosition();
+    _syncBluetoothLyricsFromPosition();
+  }
+
   void _maybeSyncDesktopLyricFromPosition() {
     if (!_shouldShowDesktopLyrics || lyrics.isEmpty) return;
     final index = activeLyricIndex;
@@ -1824,7 +1891,7 @@ class PlayerController extends ChangeNotifier {
     if (!_shouldShowDesktopLyrics || lyrics.isEmpty) return;
     final index = activeLyricIndex;
     final line = lyrics[index.clamp(0, lyrics.length - 1)];
-    final position = smoothPosition;
+    final position = lyricPosition;
     final lineDuration = line.duration ?? _estimatedLineDuration(index);
 
     if (line.words.isEmpty) {
@@ -2037,6 +2104,24 @@ class PlayerController extends ChangeNotifier {
     keepScreenOnEnabled =
         prefs.getBool(_keepScreenOnSettingKey) ?? keepScreenOnEnabled;
     lyricBlurEnabled = prefs.getBool(_lyricBlurSettingKey) ?? lyricBlurEnabled;
+    final rawOffsets = prefs.getString(_songLyricOffsetsSettingKey);
+    if (rawOffsets != null && rawOffsets.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawOffsets);
+        if (decoded is Map) {
+          _songLyricOffsets.clear();
+          decoded.forEach((key, value) {
+            if (key is String && value is num) {
+              final clamped = value.toInt().clamp(
+                -maxLyricOffsetMs,
+                maxLyricOffsetMs,
+              );
+              if (clamped != 0) _songLyricOffsets[key] = clamped;
+            }
+          });
+        }
+      } catch (_) {}
+    }
     audioQuality = AudioQuality.fromApiValue(
       prefs.getString(_audioQualitySettingKey),
     );

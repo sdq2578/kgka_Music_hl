@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_lyric/flutter_lyric.dart';
 import 'package:flutter_lyric/render/lyric_painter.dart';
 import 'package:kgka_music_hl/controllers/player_controller.dart';
+import 'package:kgka_music_hl/models/music_models.dart';
 import 'package:kgka_music_hl/controllers/theme_controller.dart';
 import 'package:kgka_music_hl/ui/app_theme.dart';
 import 'package:kgka_music_hl/ui/widgets/app_background.dart';
@@ -15,6 +16,17 @@ import 'package:kgka_music_hl/ui/widgets/lyric_playback_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Player extends ChangeNotifier implements PlayerController {
+  @override
+  Song? get currentSong => null;
+
+  @override
+  int get lyricOffsetMs => 0;
+
+  @override
+  Duration get lyricPosition => smoothPosition;
+
+  @override
+  Future<void> seekToLyricTime(Duration lyricTime) => seek(lyricTime);
   @override
   bool isPlaying = true;
   int toggles = 0;
