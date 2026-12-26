@@ -34,23 +34,74 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Read version from app_config.dart
+        id: version
+        shell: bash
+        run: |
+          APP_VERSION=$(sed -nE "s/.*appVersion = '([^']+)'.*/\1/p" lib/config/app_config.dart | head -n1)
+          APP_VERSION_CODE=$(sed -nE "s/.*appVersionCode = '([^']+)'.*/\1/p" lib/config/app_config.dart | head -n1)
+          if [ -z "$APP_VERSION" ] || [ -z "$APP_VERSION_CODE" ]; then
+            echo "ERROR: Could not parse appVersion/appVersionCode from lib/config/app_config.dart"
+            exit 1
+          fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            EXPECTED_TAG="v${APP_VERSION}"
+            if [ "${GITHUB_REF_NAME}" != "$EXPECTED_TAG" ]; then
+              echo "ERROR: Tag ${GITHUB_REF_NAME} does not match app_config.dart version ${EXPECTED_TAG}"
+              exit 1
+            fi
+          fi
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "app_version_code=${APP_VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=KA-Music-${APP_VERSION}-arm64.apk" >> "$GITHUB_OUTPUT"
+          echo "Resolved version: ${APP_VERSION} (${APP_VERSION_CODE})"
+
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Run unit and widget tests
+        run: flutter test --no-pub
+
+      - name: Configure release signing (if Secrets provided)
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/release.keystore
+            cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=release.keystore
+          EOF
+            echo "Configured signing from GitHub Secrets."
+          else
+            echo "::warning::ANDROID_KEYSTORE_* Secrets are not set; build will fall back to runner debug keystore and may not install over locally signed APKs."
+          fi
 
       - name: Build ARM64 APK
         env:
           ORG_GRADLE_PROJECT_lyricsFixBuild: 'true'
         run: >-
-          flutter build apk --release --target-platform android-arm64
-          --build-name=3.1.0.12
-          --build-number=322
+          flutter build apk --release --no-pub --target-platform android-arm64
+          --build-name=${{ steps.version.outputs.app_version }}
+          --build-number=${{ steps.version.outputs.app_version_code }}
 
-      - name: Rename APK and generate checksum
+      - name: Rename APK, verify signature, and generate checksum
         shell: bash
         run: |
           mkdir -p release
-          cp build/app/outputs/flutter-apk/app-release.apk "release/KA-Music-3.1.0.12-arm64.apk"
-          sha256sum "release/KA-Music-3.1.0.12-arm64.apk" > "release/KA-Music-3.1.0.12-arm64.apk.sha256"
+          APK_PATH="release/${{ steps.version.outputs.apk_name }}"
+          cp build/app/outputs/flutter-apk/app-release.apk "$APK_PATH"
+          sha256sum "$APK_PATH" > "${APK_PATH}.sha256"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n1)
+          if [ -x "$BUILD_TOOLS/apksigner" ]; then
+            "$BUILD_TOOLS/apksigner" verify --print-certs "$APK_PATH" | grep -E "Signer #1 certificate SHA-256|Verified using" || true
+          fi
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
