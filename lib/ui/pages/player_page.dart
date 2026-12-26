@@ -10,6 +10,7 @@ import '../widgets/status_bar_overlay.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_lyric/flutter_lyric.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../controllers/auth_controller.dart';
 import '../../controllers/player_controller.dart';
@@ -1839,6 +1840,9 @@ class _LyricPlayerPage extends StatefulWidget {
 
 class _LyricPlayerPageState extends State<_LyricPlayerPage>
     with AutomaticKeepAliveClientMixin {
+  static const _displayModePrefKey = 'settings.lyric_display_mode';
+
+  _LyricDisplayMode? _preferredMode;
   late _LyricDisplayMode _displayMode;
   List<LyricLine> _lastLyrics = const [];
 
@@ -1849,8 +1853,26 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
     super.initState();
     _lastLyrics = widget.player.lyrics;
     _lastLyricBlurEnabled = widget.player.lyricBlurEnabled;
-    _displayMode = _initialLyricDisplayMode(_lastLyrics);
+    _displayMode = _resolveDisplayMode(_lastLyrics, _preferredMode);
     widget.player.addListener(_onPlayerLyricsChanged);
+    unawaited(_restorePreferredMode());
+  }
+
+  Future<void> _restorePreferredMode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_displayModePrefKey);
+      if (!mounted || saved == null) return;
+      for (final mode in _LyricDisplayMode.values) {
+        if (mode.name == saved) {
+          setState(() {
+            _preferredMode = mode;
+            _displayMode = _resolveDisplayMode(_lastLyrics, _preferredMode);
+          });
+          return;
+        }
+      }
+    } catch (_) {}
   }
 
   @override
@@ -1865,7 +1887,7 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
       _lastLyrics = widget.player.lyrics;
       _lastLyricBlurEnabled = widget.player.lyricBlurEnabled;
       setState(() {
-        _displayMode = _normalizeLyricDisplayMode(_lastLyrics, _displayMode);
+        _displayMode = _resolveDisplayMode(_lastLyrics, _preferredMode);
       });
     }
   }
@@ -1882,27 +1904,18 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
     }
     if (oldWidget.song.hash != widget.song.hash ||
         oldWidget.player.lyrics != widget.player.lyrics) {
-      _displayMode = _normalizeLyricDisplayMode(
-        widget.player.lyrics,
-        _displayMode,
-      );
+      _lastLyrics = widget.player.lyrics;
+      _displayMode = _resolveDisplayMode(_lastLyrics, _preferredMode);
     }
   }
 
-  _LyricDisplayMode _initialLyricDisplayMode(List<LyricLine> lyrics) {
-    final availableModes = _availableLyricDisplayModes(lyrics);
-    return availableModes.isNotEmpty
-        ? availableModes.first
-        : _LyricDisplayMode.lyricsOnly;
-  }
-
-  _LyricDisplayMode _normalizeLyricDisplayMode(
+  _LyricDisplayMode _resolveDisplayMode(
     List<LyricLine> lyrics,
-    _LyricDisplayMode currentMode,
+    _LyricDisplayMode? preferredMode,
   ) {
     final availableModes = _availableLyricDisplayModes(lyrics);
-    if (availableModes.contains(currentMode)) {
-      return currentMode;
+    if (preferredMode != null && availableModes.contains(preferredMode)) {
+      return preferredMode;
     }
     return availableModes.isNotEmpty
         ? availableModes.first
@@ -1919,7 +1932,17 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
     final nextIndex = currentIndex >= 0
         ? (currentIndex + 1) % availableModes.length
         : 0;
-    setState(() => _displayMode = availableModes[nextIndex]);
+    final nextMode = availableModes[nextIndex];
+    setState(() {
+      _preferredMode = nextMode;
+      _displayMode = nextMode;
+    });
+    unawaited(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_displayModePrefKey, nextMode.name);
+      } catch (_) {}
+    }());
   }
 
   @override
@@ -1927,9 +1950,9 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
     super.build(context);
     final availableModes = _availableLyricDisplayModes(widget.player.lyrics);
     final canToggleLyricDisplayMode = availableModes.length > 1;
-    final displayMode = _normalizeLyricDisplayMode(
+    final displayMode = _resolveDisplayMode(
       widget.player.lyrics,
-      _displayMode,
+      _preferredMode,
     );
 
     return Padding(
