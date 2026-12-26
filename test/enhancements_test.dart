@@ -317,7 +317,7 @@ void main() {
       api.failPlaylists = true;
       final loading = feed.setAccount('A');
       await flush();
-      expect(feed.states[HomeModule.albums]!.loading, isFalse);
+      expect(feed.states.containsKey(HomeModule.topSongs), isTrue);
       expect(feed.states[HomeModule.daily]!.loading, isTrue);
       expect(feed.states[HomeModule.playlists]!.failed, isTrue);
       pending.complete(daily('A'));

@@ -11,7 +11,6 @@ import '../services/music_api.dart';
 enum HomeModule {
   daily('每日推荐'),
   playlists('推荐歌单'),
-  albums('专辑精选'),
   topSongs('新歌速递'),
   topAlbums('新碟上架'),
   recommendedSongCards('推荐歌曲'),
@@ -193,8 +192,6 @@ class HomeFeedController extends ChangeNotifier {
         return (await api.recommendedPlaylists())
             .map((v) => v.toCache())
             .toList();
-      case HomeModule.albums:
-        return (await api.albumShop()).map((v) => v.toCache()).toList();
       case HomeModule.topSongs:
         return (await api.topSongs()).map((v) => v.toCache()).toList();
       case HomeModule.topAlbums:

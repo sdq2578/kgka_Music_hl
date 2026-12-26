@@ -335,10 +335,6 @@ class _HomePageState extends State<HomePage> {
           .whereType<Map<String, dynamic>>()
           .map(PlaylistSummary.fromCache)
           .toList(),
-      albums: (json['albums'] as List? ?? const [])
-          .whereType<Map<String, dynamic>>()
-          .map(AlbumShopItem.fromCache)
-          .toList(),
       topSongs: (json['topSongs'] as List? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(Song.fromCache)
@@ -2676,7 +2672,6 @@ class _HomeData {
   const _HomeData({
     required this.daily,
     required this.playlists,
-    required this.albums,
     this.topSongs = const [],
     this.topAlbums = const [],
     this.recommendedSongCards = const [],
@@ -2684,7 +2679,6 @@ class _HomeData {
 
   final DailyRecommend daily;
   final List<PlaylistSummary> playlists;
-  final List<AlbumShopItem> albums;
   final List<Song> topSongs;
   final List<TopAlbumItem> topAlbums;
   final List<RecommendedSongCard> recommendedSongCards;

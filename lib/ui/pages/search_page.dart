@@ -234,21 +234,40 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
-  Widget _sourceStatus() => Wrap(
-    spacing: 8,
-    children: [
-      for (final entry in _searchController.sources.entries)
-        if (entry.value.failed)
-          TextButton(
-            onPressed: entry.value.loading
-                ? null
-                : () => _searchController.retry(entry.key),
-            child: Text(
-              '${entry.key == SongSource.kugou ? '酷狗' : '网易云'}接口暂不可用 · 重试',
+  Widget _sourceStatus() {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          for (final entry in _searchController.sources.entries)
+            Builder(
+              builder: (context) {
+                final label = entry.key == SongSource.kugou ? '酷狗' : '网易云';
+                final state = entry.value;
+                if (state.failed) {
+                  return TextButton(
+                    onPressed: state.loading
+                        ? null
+                        : () => _searchController.retry(entry.key),
+                    child: Text('$label接口暂不可用 · 重试'),
+                  );
+                }
+                if (state.loading) {
+                  return Text('$label查询中…', style: TextStyle(color: colors.onSurfaceVariant));
+                }
+                if (state.completed && state.songs.isEmpty) {
+                  return Text('$label无结果', style: TextStyle(color: colors.onSurfaceVariant));
+                }
+                return Text('$label ${state.songs.length} 首', style: TextStyle(color: colors.onSurfaceVariant));
+              },
             ),
-          ),
-    ],
-  );
+        ],
+      ),
+    );
+  }
 
   void _onSubmit() {
     final text = _controller.text.trim();
@@ -655,9 +674,11 @@ class _SearchPageState extends State<SearchPage> {
       return _results.isEmpty
           ? (_searchController.loading
                 ? const Center(child: CircularProgressIndicator())
-                : _searchController.failed
-                ? const Center(child: Text('部分来源请求失败，请点击上方重试'))
-                : _EmptyResults(keyword: text))
+                : _searchController.allEmpty && _searchController.failed
+                ? const Center(child: Text('没有找到歌曲，部分来源请求失败，请点击上方重试'))
+                : _searchController.allEmpty
+                ? _EmptyResults(keyword: text)
+                : const Center(child: Text('搜索来源请求失败，请点击上方重试')))
           : _SearchResults(
               songs: _results,
               onPlay: _playSong,

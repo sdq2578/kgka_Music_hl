@@ -272,7 +272,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(displayedComments(tester), ['评论-1', '评论-2', '评论-3']);
+    expect(find.text('网易热评-1'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(ChoiceChip, '酷狗热门'));
     await tester.pumpAndSettle();

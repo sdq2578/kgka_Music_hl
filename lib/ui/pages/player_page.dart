@@ -2721,7 +2721,8 @@ class _CommentEntry extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             // 评论按钮（在左侧）
-            if (song.source == SongSource.kugou)
+              if (song.source == SongSource.kugou ||
+                  song.source == SongSource.netease)
               Material(
                 color: Colors.transparent,
                 child: InkWell(
@@ -2751,7 +2752,9 @@ class _CommentEntry extends StatelessWidget {
                 ),
               ),
 
-            if (song.source == SongSource.kugou) const SizedBox(width: 4),
+              if (song.source == SongSource.kugou ||
+                  song.source == SongSource.netease)
+                const SizedBox(width: 4),
 
             // 音乐游戏按钮（在评论按钮右侧）
             Material(

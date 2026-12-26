@@ -267,7 +267,10 @@ class PlaylistSummary {
   bool get isLikedPlaylist => isDefault == 2 || title.trim() == '我喜欢';
 
   bool get isCollectedAlbum =>
-      !isLikedPlaylist && (sourceGlobalId == null || sourceGlobalId!.isEmpty);
+      !isLikedPlaylist &&
+      type != 0 &&
+      source != 1 &&
+      (sourceGlobalId == null || sourceGlobalId!.isEmpty);
 
   String? get albumId {
     if (!isCollectedAlbum) {

@@ -56,11 +56,13 @@ class _CommentPageState extends State<CommentPage> {
   int? _total;
   var _requestVersion = 0;
   var _sort = CommentSort.recommended;
-  var _feed = _CommentFeed.kugouDefault;
+  late _CommentFeed _feed;
 
   bool get _hasNeteaseSong =>
       widget.song?.source == SongSource.netease &&
       (widget.song?.id.isNotEmpty ?? false);
+
+  bool get _isNeteaseSong => widget.song?.source == SongSource.netease;
 
   Song _effectiveSong() {
     if (widget.song != null) return widget.song!;
@@ -124,6 +126,9 @@ class _CommentPageState extends State<CommentPage> {
   @override
   void initState() {
     super.initState();
+    _feed = _isNeteaseSong
+        ? _CommentFeed.neteaseHot
+        : _CommentFeed.kugouDefault;
     _scrollController.addListener(_maybeLoadMore);
     _loadInitial();
   }
@@ -131,7 +136,13 @@ class _CommentPageState extends State<CommentPage> {
   @override
   void didUpdateWidget(covariant CommentPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.mixsongid != widget.mixsongid) _loadInitial();
+    if (oldWidget.mixsongid != widget.mixsongid ||
+        oldWidget.song?.source != widget.song?.source) {
+      _feed = _isNeteaseSong
+          ? _CommentFeed.neteaseHot
+          : _CommentFeed.kugouDefault;
+      _loadInitial();
+    }
   }
 
   @override

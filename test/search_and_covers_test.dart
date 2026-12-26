@@ -375,6 +375,39 @@ void main() {
   );
 
   test(
+    'imported user playlist custom cover overrides newest song artwork',
+    () async {
+      final client = ApiClient();
+      addTearDown(client.close);
+      final api = CoverApi(client);
+      final cache = CacheService();
+      final directory = await Directory.systemTemp.createTemp('ka-import-cover-');
+      addTearDown(() => directory.delete(recursive: true));
+      final source = await File('${directory.path}/qq.png').writeAsBytes([1, 2, 3]);
+      final owned = Directory('${directory.path}/owned');
+      final imported = PlaylistSummary(
+        id: 'qq-imported',
+        title: 'QQ导入歌单',
+        coverUrl: 'https://cover.test/latest-song.jpg',
+        songCount: 12,
+        type: 0,
+        source: 1,
+        listId: '99',
+      );
+      final service = PlaylistCoverService(
+        api,
+        cache,
+        coverDirectory: () async => owned,
+      );
+      await service.setCustomCover('A', imported.id, source.path);
+      final resolved = await service.resolve('A', imported);
+      expect(resolved, startsWith('file:'));
+      expect(await File.fromUri(Uri.parse(resolved!)).readAsBytes(), [1, 2, 3]);
+      expect(api.calls, 0);
+    },
+  );
+
+  test(
     'cover refreshes changed counts, retains stale artwork offline, and leaves collected covers intact',
     () async {
       final client = ApiClient();

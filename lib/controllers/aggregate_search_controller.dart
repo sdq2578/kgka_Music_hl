@@ -9,6 +9,8 @@ class SearchSourceState {
   bool failed = false;
   bool hasMore = true;
   int page = 0;
+
+  bool get completed => page > 0 || failed;
 }
 
 class AggregateSearchController extends ChangeNotifier {
@@ -21,6 +23,8 @@ class AggregateSearchController extends ChangeNotifier {
   static const pageSize = 30;
   bool get loading => sources.values.any((s) => s.loading);
   bool get failed => sources.values.any((s) => s.failed);
+  bool get completed => sources.isNotEmpty && sources.values.every((s) => s.completed);
+  bool get allEmpty => completed && sources.values.every((s) => s.songs.isEmpty);
 
   /// Keep platform identity: matching titles are not necessarily the same recording.
   List<Song> get songs {
