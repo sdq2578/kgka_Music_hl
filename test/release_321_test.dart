@@ -236,7 +236,7 @@ void main() {
         await File('update.md').readAsString(),
       );
       expect(versions.first.version, 'v${AppConfig.appVersion}');
-      expect(versions.first.date, '2026-12-26');
+      expect(versions.first.date, '2026-12-27');
       expect(versions.any((v) => v.version == 'v3.1.0'), false);
     },
   );
@@ -245,7 +245,7 @@ void main() {
     () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      var tag = 'v3.1.0.13';
+      var tag = 'v3.1.0.14';
       var status = 200;
       final httpClient = MockClient((request) async {
         expect(
@@ -268,10 +268,10 @@ void main() {
       });
       addTearDown(httpClient.close);
       final service = AppUpdateService(api, client: httpClient);
-      expect((await service.checkForUpdate())?.versionName, '3.1.0.13');
+      expect((await service.checkForUpdate())?.versionName, '3.1.0.14');
       tag = 'v3.1.0.9';
       expect(await service.checkForUpdate(), null);
-      tag = 'v3.1.0.12-beta';
+      tag = 'v3.1.0.13-beta';
       expect(await service.checkForUpdate(), null);
       status = 404;
       expect(await service.checkForUpdate(), null);

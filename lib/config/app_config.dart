@@ -4,8 +4,8 @@ class AppConfig {
   const AppConfig._();
 
   static const appName = 'KA Music';
-  static const appVersion = '3.1.0.12';
-  static const appVersionCode = '322';
+  static const appVersion = '3.1.0.13';
+  static const appVersionCode = '323';
   static const repository = 'sdq2578/kgka_Music_hl';
   static const repositoryUrl = 'https://github.com/$repository';
 
